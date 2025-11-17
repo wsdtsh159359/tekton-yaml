@@ -1,0 +1,51 @@
+apiVersion: tekton.dev/v1beta1
+kind: Task
+metadata:
+  name: upload-history-build-dependency-task
+  namespace: tekton-pipelines
+spec:
+  description: >-
+    这个Task用于苍穹星瀚业历史构建依赖上线，责任人高伟，工号47205
+  params:
+    - name: patchVersion
+      description: "历史补丁号"
+  steps:
+  - name: download-patch
+    image: 172.17.54.12:1180/devops/jfrog-cli:20241220
+    workingDir: /workspace
+    script: |
+        #!/bin/sh
+        set -xe
+        # 下载补丁setup安装包
+        cosmic_patch_version=$(params.patchVersion)
+        #/usr/local/jfrog rt dl "constallation-patch/${cosmic_patch_version}/setup/${cosmic_patch_version}.zip" ./ --server-id=patch --flat=true&&unzip  -q ${cosmic_patch_version}.zip
+        /usr/local/jfrog rt dl "constallation-patch/${cosmic_patch_version}/setup/${cosmic_patch_version}.zip" ./ --server-id=patch --flat=true '--explode=true'
+        ls -a
+  - name: create-biz-dev-env
+    image: 172.17.54.12:1180/devops/build:3.2.1
+    workingDir: /workspace
+    script: |
+        #!/bin/sh  
+        mkdir -p zip
+        mkdir -p biz-dev-env/mservice
+        mkdir -p biz-dev-env/lib/biz
+        mkdir -p biz-dev-env/lib/bos
+        mkdir -p biz-dev-env/lib/trd
+        rm -rf bos-setup/apppackage/trd/trd-legacy.zip
+        unzip -q biz-setup/apppackage/biz/\*.zip -d zip/biz/
+        unzip -q bos-setup/apppackage/bos/\*.zip -d zip/bos/
+        unzip -q bos-setup/apppackage/trd/\*.zip -d zip/trd/
+        mv  bos-setup/dockerfiles/static-file-service/webapp biz-dev-env/mservice/
+        find  -L zip/biz/ -name "*.jar" -exec mv {} biz-dev-env/lib/biz \;
+        find  -L zip/bos/ -name "*.jar" -exec mv {} biz-dev-env/lib/bos \;
+        find  -L zip/trd/ -name "*.jar" -exec mv {} biz-dev-env/lib/trd \; 
+        cd  biz-dev-env/mservice/webapp/&& rm -rf .svn .git&&find ./ | grep __MACOSX | xargs rm -rf
+  - name: upload
+    image: 172.17.54.12:1180/devops/jfrog-cli:all
+    workingDir: /workspace
+    script: |
+        #!/bin/sh
+        set -xe     
+        /usr/local/jfrog rt u biz-dev-env/  cosmic-history-build-dependencies/$(params.patchVersion)/ --url='http://172.17.201.20:31064/artifactory' --user "test" --password "Sheldon@5201314" --quiet --flat=false --threads=50
+        
+        

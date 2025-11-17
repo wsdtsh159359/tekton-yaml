@@ -1,0 +1,18 @@
+apiVersion: tekton.dev/v1beta1
+kind: TaskRun
+metadata:
+  name: cosmic-front-run
+  namespace: tekton-pipelines
+spec:
+  taskRef:
+    name: cosmic-front-build
+  podTemplate:
+    nodeSelector:
+      use: "build"
+  params:
+    - name: needQingAnalysis
+      value: "true"
+    - name: webappSvnUrl
+      value: "http://192.168.16.99/svn/bos-server/branches/bos-server-dev-20170724/kd_bos_server/bos-server/package-server/static-file-service/webapp"
+    - name: branch
+      value: "patch"

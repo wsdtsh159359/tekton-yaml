@@ -1,0 +1,71 @@
+apiVersion: tekton.dev/v1beta1
+kind: Task
+metadata:
+  name: clean-dependency-check-workspace-task
+  namespace: dependcy-check
+spec:
+  description: >-
+    这个Task用于清理挂载的工作空间。任务模版负责人：薛霆，工号40015
+  workspaces:
+    - name: script-repo
+      mountPath: /script
+  params:
+    - name: reportNumber
+      description:  "命名空间"
+    - name: scanTaskPkValue
+      description: "扫描任务唯一标识"
+    - name: cosmicUrl
+      description: "苍穹接口"
+    - name: accountId
+      description: "苍穹数据中心id"
+    - name: tenantid
+      description: "苍穹租户id"
+    - name: appId
+      description: "应用编码"
+    - name: appSecuret
+      description: "应用秘钥"
+    - name: user
+      description: "接口调用用户"
+    - name: isSuccess
+      description: "流程是否成功"
+  steps:
+  - name: callback-cosmic-task
+    image: 172.17.54.12:1180/tekton/python:383-trace
+    workingDir: $(workspaces.script-repo.path)/$(params.reportNumber)
+    timeout: 60s
+    resources:
+      requests:
+        memory: 1Gi
+        cpu: 200m
+      limits:
+        memory: 1Gi
+        cpu: 200m
+    script: |
+      #!/usr/bin/env ash
+      set -xe
+      cd tekton/cosmic/dependcy-check
+      isSuccess="$(params.isSuccess)"
+      if [ $(params.isSuccess) == "Succeeded" ];then
+          echo "扫描任务成功，无需上报"
+      else
+          python3 ./CallBackFailed.py $(params.cosmicUrl) $(params.accountId) $(params.tenantid) $(params.appId) $(params.appSecuret) $(params.user) $(params.scanTaskPkValue) $(params.reportNumber)
+      fi
+  - name: clearn-workspace
+    image: 172.17.54.12:1180/open-source/alpine/git:v2.24.3
+    workingDir: $(workspaces.script-repo.path)
+    timeout: 1200s
+    resources:
+      requests:
+        memory: 1Gi
+        cpu: 200m
+      limits:
+        memory: 1Gi
+        cpu: 200m
+    script: |
+      #!/usr/bin/env ash
+      set -xe
+      echo "开始清理目录空间:"
+      echo "当前清理目录为："
+      echo "$(workspaces.script-repo.path)/$(params.reportNumber)"
+      rm -rf $(params.reportNumber)
+      echo "清理目录空间完成"

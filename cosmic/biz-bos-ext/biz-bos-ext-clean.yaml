@@ -1,0 +1,38 @@
+apiVersion: tekton.dev/v1beta1
+kind: Task
+metadata:
+  name: biz-bos-ext-clean
+  namespace: tekton-pipelines
+spec:
+  description: >-
+    这个Task用于清理biz-bos-ext应用挂载的工作空间。任务模版负责人：高伟，工号47205
+  workspaces:
+    - name: source
+      mountPath: /source
+  params:
+    - name: cloudName
+      description:  "云名称"
+    - name: branch
+      description:  "分支名称"
+    - name: buildNum
+      description:  "构建编号"
+  steps:
+    - name: clearn-workspace
+      image: 172.17.54.12:1180/open-source/alpine/git:v2.24.3
+      workingDir: $(workspaces.source.path)
+      timeout: 1200s
+      resources:
+        requests:
+          memory: 1Gi
+          cpu: 200m
+        limits:
+          memory: 1Gi
+          cpu: 200m
+      script: |
+        #!/usr/bin/env ash
+        set -xe
+        echo "开始清理目录空间:"
+        echo "当前清理目录为："
+        echo "$(params.cloudName)/$(params.branch)/$(params.buildNum)"
+        cd $(params.cloudName)&&rm -rf $(params.branch)/$(params.buildNum)
+        echo "清理目录空间完成"

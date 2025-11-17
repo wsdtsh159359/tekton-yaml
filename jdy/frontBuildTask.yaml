@@ -1,0 +1,200 @@
+apiVersion: tekton.dev/v1beta1
+kind: Task
+metadata:
+  name: jdy-front-build-task
+  namespace: tekton-pipelines
+spec:
+  description: >-
+    这个Task用于精斗云前端应用构建。任务模版负责人：高伟，工号47205
+  params:
+    - name: "runId"
+      default: ""
+    - name: "taskId"
+      default: ""
+    - name: "productNum"
+      default: ""
+    - name: "updateArtifactsUrl"
+      default: ""
+    - name: "updateProcessUrl"
+      default: ""
+    - name: "updateResultUrl"
+      default: ""
+    - name: "codeSourceUrl"
+      default: ""
+    - name: "unittestSourceUrl"
+      default: ""
+    - name: "buildImageVersion"
+      default: "maven_node_v6.1"
+    - name: "scriptUrl"
+      default: ""
+    - name: "scriptBranch"
+      default: ""
+    - name: "cloudName"
+      default: ""
+    - name: "appName"
+      default: ""
+    - name: "branch"
+      default: ""
+    - name: "tagName"
+      default: ""
+    - name: "runType"
+      default: ""
+    - name: "scmUrl"
+      default: ""
+    - name: "buildNum"
+      default: ""
+    - name: "buildTime"
+      default: ""
+    - name: "isStartCspScan"
+      default: ""
+    - name: "triggerName"
+      default: "pipeline"
+    - name: "currentDayLogUrl"
+      default: "Null"
+    - name: "phone"
+      default: "17299999999"
+    - name: "mutilModule"
+      default: ""
+    - name: "moduleName"
+      default: ""
+    - name: "artifactoryUrl"
+      description: "制品地址"
+    - name: "jfrogKey"
+      description: ""
+    - name: "uploadPath"
+      default: ""
+    - name: "buildScriptPath"
+      default: ""
+      description: "编译脚本路径"
+  steps:
+  - name: clone
+    image: 172.17.54.12:1180/tekton/git-init:v0.26.0
+    workingDir: /workspace/web/$(params.cloudName)-$(params.appName)/$(params.branch)/$(params.buildNum)
+    script: |
+      #!/bin/sh
+      echo "172.17.201.39  gitlab.kingdee.com">>/etc/hosts
+      #git config --global --uns172.17.201.39et http.proxy
+      set -eu -o pipefail
+      CHECKOUT_DIR="./"
+      /ko-app/git-init \
+            -url "$(params.scmUrl)" \
+            -revision "$(params.branch)" \
+            -path "$CHECKOUT_DIR" \
+            -sslVerify="false"
+      commitId=`git rev-parse --short HEAD`
+      longcommitId=`git rev-parse HEAD`
+      email=`git log --pretty=format:"%ce" -n1`
+      echo "${commitId}">../commitId.txt
+      echo "${longcommitId}">../longcommitId.txt
+      echo "${email}">../email.txt
+  - name: pull-script
+    image: 172.17.54.12:1180/open-source/alpine/git:v2.24.3
+    workingDir: /workspace
+    script: |
+        #!/usr/bin/env ash
+        set -xe
+        ls -a
+        mkdir - p script
+        cd ./script&&git clone $(params.scriptUrl) -b $(params.scriptBranch)
+        scriptCommitId=`cd ./tekton&&git rev-parse HEAD`
+        pwd
+        echo "${scriptCommitId}">../scriptCommitId.txt
+  - name: update-build-process-info
+    image: 172.17.54.12:1180/tekton/python:2022080201
+    workingDir: /workspace
+    script: |
+      #!/bin/sh
+      ls -a
+      set -xe
+      commitId=`cat /workspace/web/$(params.cloudName)-$(params.appName)/$(params.branch)/longcommitId.txt`
+      echo "当前代码提交ID：${commitId}"
+      scriptCommitId=`cat scriptCommitId.txt`
+      echo "当前脚本提交ID:${scriptCommitId}"
+      python3 ./script/tekton/cosmic/common/updateBuildProcessInfo.py $(params.runId) $(params.taskId) "2" $(params.buildNum) $(params.buildImageVersion)  $(params.scriptUrl) $(params.scriptBranch) $commitId $scriptCommitId "null" $(params.updateProcessUrl)
+  - name: pull-build-sh
+    image: 172.17.54.12:1180/open-source/alpine/git:v2.24.3
+    workingDir: /workspace
+    script: |
+      #!/usr/bin/env ash
+      set -xe
+      ls -a
+      rm -rf /workspace/sh_script
+      mkdir -p sh_script
+      cd ./sh_script&&git clone http://gitlab.kingdee.com/jdy/base/k8s.git -b master
+      pwd
+      ls -a
+      shScriptCommitId=`cd ./k8s/sh&&git rev-parse HEAD`
+      pwd
+      ls -a
+      #cp -r ./k8s/sh/build.sh /workspace/$(params.cloudName)-$(params.appName)/$(params.branch)/$(params.buildNum)
+      echo "${shScriptCommitId}">../shScriptCommitId.txt
+  - name: app-build
+    image: reg.jdy.com/base/maven_node:v6.1
+    workingDir: /workspace/web/$(params.cloudName)-$(params.appName)/$(params.branch)/$(params.buildNum)
+    securityContext:
+      runAsUser: 0
+    script: |
+        #!/bin/bash
+        set -xe
+        echo "开始编译前端代码"
+        #cp -r  /workspace/sh_script/k8s/$(params.buildScriptPath) ./
+        echo "开始构建"
+        workdir=/workspace/web/$(params.cloudName)-$(params.appName)/$(params.branch)/$(params.buildNum)
+        chmod 777 /workspace/sh_script/k8s/$(params.buildScriptPath)
+        bash /workspace/sh_script/k8s/$(params.buildScriptPath) /workspace/web/$(params.cloudName)-$(params.appName)/$(params.branch)/$(params.buildNum)
+        if [ -z "$(ls -A $workdir/build_result)" ]; then
+            echo "编译输出结果目录为空"
+            exit 1
+        fi
+        cd $workdir/build_result
+        zip -rq $(params.cloudName)-$(params.appName).zip *
+        mkdir -p  /workspace/zip/app |true
+        cd /workspace/zip/app
+        cp -r $workdir/build_result/$(params.cloudName)-$(params.appName).zip ./
+  - name: upload-artifacts-zip
+    image: 172.17.54.12:1180/devops/jfrog-cli:20241220
+    workingDir: /workspace/
+    script: |
+      #!/bin/sh
+      set -e
+      if [  -d "zip/" ]; then
+           /usr/local/jfrog rt u "zip/app/$(params.cloudName)-$(params.appName).zip" "cosmic-build-artifacts/$(params.uploadPath)/$(params.buildNum)/java/" --server-id=$(params.jfrogKey)
+      fi
+  - name: update-artifacts-info
+    image: 172.17.54.12:1180/tekton/python:383-trace
+    workingDir: /workspace
+    script: |
+      #!/bin/sh
+      set -e
+      python3 ./script/tekton/cosmic/common/updateBuildArtifactsInfo.py "$(params.runId)" "$(params.taskId)" $(params.buildNum) "/workspace/zip" "$(params.artifactoryUrl)" "$(params.updateArtifactsUrl)"
+  - name: upload-trace-server
+    image: 172.17.54.12:1180/tekton/python:383-trace
+    workingDir: /workspace/
+    script: |
+      #!/bin/sh
+      set -ex
+      jarDirPath="null"
+      jarZipExsit="true"
+      appMD5="null"
+      if [  -f "zip/app/$(params.cloudName)-$(params.appName).zip" ]; then
+         appMD5=$(md5sum zip/app/$(params.cloudName)-$(params.appName).zip)
+         appMD5="${appMD5%% *}"
+      fi
+      dmZipExsit="false"
+      dmMD5="null"
+      configZipExsit="false"
+      configMD5="null"
+      cloudName=$(params.cloudName)
+      appName=$(params.appName)
+      branchName=$(params.branch)
+      buildNum=$(params.buildNum)
+      scmUrl=$(params.scmUrl)
+      commitId=`cat /workspace/web/$(params.cloudName)-$(params.appName)/$(params.branch)/longcommitId.txt`
+      artifactoryUrl=$(params.artifactoryUrl)
+      triggerName=$(params.triggerName)
+      buildTime="$(params.buildTime)"
+      imageTag=$(params.buildImageVersion)
+      sql_build_version="null"
+      packageJsonExsit="false"
+      package_json_path="null"
+      python3 ./script/tekton/cosmic/common/reportToTraceServerNew.py --jarDirPath $jarDirPath --jarZipExsit $jarZipExsit --dmZipExsit $dmZipExsit --cloudName $cloudName --appName $appName --branchName $branchName --buildNum $buildNum --scmUrl $scmUrl --commitId $commitId --artifactoryUrl $artifactoryUrl --triggerName $triggerName --buildTime $(params.buildTime) --imageTag $imageTag --sql_build_version $sql_build_version --appMD5 $appMD5 --dmMD5 $dmMD5 --jfrogKey $(params.jfrogKey) --buildImageVersion $(params.buildImageVersion) --dlType "null" --dependcyFeatureName "null" --productNum $(params.productNum) --packageJsonExsit $packageJsonExsit --package_json_path $package_json_path --configZipExsit $configZipExsit --configMD5 $configMD5

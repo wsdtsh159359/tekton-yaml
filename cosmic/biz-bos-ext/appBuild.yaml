@@ -1,0 +1,92 @@
+apiVersion: tekton.dev/v1beta1
+kind: Task
+metadata:
+  name: constallation-biz-bos-ext-build
+  namespace: tekton-pipelines
+spec:
+  description: >-
+    这个Task用于星瀚业务特殊应用biz-bos-ext构建，只包含java代码。任务模版负责人：高伟，工号47205
+  workspaces:
+    - name: source
+  params:
+    - name: triggerName
+      description: "触发人名称"
+    - name: buildImageVersion
+      description:  "构建镜像tag"
+    - name: cloudName
+      description:  "云名称"
+    - name: appName
+      description:  "应用名称"
+    - name: branch
+      description:  "分支名称"
+    - name: scmUrl
+      description:  "源码库地址"
+    - name: buildNum
+      description:  "构建编号"
+    - name: jfrogKey
+    - name: dependcyFeatureName
+  steps:
+    - name: git-clone
+      image: 172.17.54.12:1180/open-source/alpine/git:v2.24.3
+      workingDir: $(workspaces.source.path)/$(params.cloudName)/$(params.branch)/$(params.buildNum)
+      script: |
+          #!/usr/bin/env ash
+          set -xe
+          git clone $(params.scmUrl) -b $(params.branch)
+          commitId=`cd ./$(params.appName)&&git rev-parse HEAD`
+          json='{"commitId": "'$commitId'", "url":"$(params.scmUrl)", "branch":"$(params.branch)"}'
+          echo "$json" > $(params.appName).json
+          echo "${commitId}">$(params.appName).txt
+    - name: pull-dependcy-jar
+      image: 172.17.54.12:1180/devops/jfrog-cli:20241220
+      workingDir: $(workspaces.source.path)/$(params.cloudName)/$(params.branch)/$(params.buildNum)
+      script: |
+        #!/bin/sh
+        set -xe
+        # 读取package.json文件，下载应用依赖
+        echo "查看当前目录文件："
+        ls -a
+        if [ ! -f "$(workspaces.source.path)/$(params.cloudName)/$(params.branch)/$(params.buildNum)/$(params.appName)/code/package.json" ]; then
+             echo "当前应用构建不需要下载依赖jar"
+        else
+             if [  "$(params.jfrogKey)" == "special" ];then
+                mkdir -p repository
+                spec=`python2 /$(workspaces.source.path)/$(params.cloudName)/$(params.branch)/$(params.buildNum)/tekton/cosmic/common/aql_download.py $(workspaces.source.path)/$(params.cloudName)/$(params.branch)/$(params.buildNum)/$(params.appName)/code/package.json "develop" "$(params.dependcyFeatureName)" "$(workspaces.source.path)/$(params.cloudName)/$(params.branch)/$(params.buildNum)/$(params.appName)/repository"`
+                /usr/local/jfrog rt dl  --threads=10  --server-id=$(params.jfrogKey) --spec="./downSpec.json" --flat=true
+             else
+                echo "非专属和专项分支，不下载在研包"
+             fi
+        fi
+    - name: app-build
+      image: 172.17.54.12:1180/devops/build:$(params.buildImageVersion)
+      workingDir: $(workspaces.source.path)/$(params.cloudName)/$(params.branch)/$(params.buildNum)
+      script: |
+        #!/usr/bin/env bash
+        set -xe
+        echo "开始编译"
+        if [  -d "$(workspaces.source.path)/$(params.cloudName)/$(params.branch)/$(params.buildNum)/$(params.appName)/repository/biz" ]; then
+               mkdir -p /home/jenkins/biz
+               cp -rf $(workspaces.source.path)/$(params.cloudName)/$(params.branch)/$(params.buildNum)/$(params.appName)/repository/biz/*.jar /home/jenkins/biz/||true
+        fi
+        if [  -d "$(workspaces.source.path)/$(params.cloudName)/$(params.branch)/$(params.buildNum)/$(params.appName)/repository/bos" ]; then
+           mkdir -p /home/jenkins/bos
+           cp -rf $(workspaces.source.path)/$(params.cloudName)/$(params.branch)/$(params.buildNum)/$(params.appName)/repository/bos/*.jar /home/jenkins/bos/||true
+        fi
+        if [  -d "$(workspaces.source.path)/$(params.cloudName)/$(params.branch)/$(params.buildNum)/$(params.appName)/repository/trd" ]; then
+           mkdir -p /home/jenkins/trd
+           cp -rf $(workspaces.source.path)/$(params.cloudName)/$(params.branch)/$(params.buildNum)/$(params.appName)/repository/trd/*.jar /home/jenkins/trd/||true
+        fi
+        if [  -d "repository/unittest" ]; then
+           mkdir -p /home/jenkins/build-unittest/biz;
+           cp -rf repository/unittest/*.jar /home/jenkins/build-unittest/biz||true
+        fi
+        mkdir -p biz-bos-ext
+        chmod +x tekton/cosmic/biz-bos-ext/appBuild.sh
+        commitId=`cat $(params.appName).txt`
+        pwd=$(workspaces.source.path)/$(params.cloudName)/$(params.branch)/$(params.buildNum)
+        cd $(params.appName)
+        if [  -d "code/" ]; then
+           dockerImage=devops/build:$(params.buildImageVersion)
+           ../tekton/cosmic/biz-bos-ext/appBuild.sh bos-ext-$(params.appName) $(params.cloudName)-$(params.appName) $pwd/$(params.appName) $(params.branch) $dockerImage $(params.buildNum) $commitId $(params.cloudName) $(params.appName) $(params.scmUrl) $triggerName
+           mv code/build/$(params.cloudName)-$(params.appName)/jar/*.jar $pwd/biz-bos-ext/
+        fi

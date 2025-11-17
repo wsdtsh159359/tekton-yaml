@@ -1,0 +1,49 @@
+apiVersion: tekton.dev/v1beta1
+kind: Task
+metadata:
+  name: pull-build-script
+  namespace: tekton-pipelines
+spec:
+  description: >-
+    这个Task用于下载构建相关脚本到构建容器中。任务模版负责人：高伟，工号47205
+  workspaces:
+    - name: source
+  params:
+    - name: runId
+      description: "devops流水线运行ID"
+    - name: taskId
+      description: "devops流水线任务ID"
+    - name: invokeType
+    - name: buildImageVersion
+      description:  "构建编号"
+    - name: scriptUrl
+      description:  "脚本库地址"
+    - name: scriptBranch
+      description:  "使用的脚本分支"
+    - name: cloudName
+      description:  "云名称"
+    - name: appName
+      description:  "应用名称"
+    - name: branch
+      description:  "分支名称"
+    - name: buildNum
+      description:  "构建编号"
+  steps:
+  - name: pull-script
+    image: 172.17.54.12:1180/open-source/alpine/git:v2.24.3
+    workingDir: $(workspaces.source.path)/$(params.cloudName)-$(params.appName)/$(params.branch)/$(params.buildNum)
+    script: |
+        #!/usr/bin/env ash
+        set -xe
+        git clone $(params.scriptUrl) -b $(params.scriptBranch)
+        scriptCommitId=`cd ./tekton&&git rev-parse HEAD`
+        echo "${scriptCommitId}">scriptCommitId.txt
+  - name: update-build-process-info
+    image: 172.17.54.12:1180/tekton/python:383-trace
+    workingDir: $(workspaces.source.path)/$(params.cloudName)-$(params.appName)/$(params.branch)/$(params.buildNum)
+    timeout: 15s
+    script: |
+         #!/bin/sh
+         set -xe
+         scriptCommitId=`cat scriptCommitId.txt`
+         python3 ./tekton/cosmic/common/updateBuildProcessInfo.py $(params.runId) $(params.taskId) "2" $(params.buildNum) $(params.buildImageVersion)  $(params.scriptUrl) $(params.scriptBranch) $scriptCommitId $(params.invokeType)

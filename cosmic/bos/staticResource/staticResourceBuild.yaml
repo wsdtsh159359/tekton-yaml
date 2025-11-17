@@ -1,0 +1,162 @@
+apiVersion: tekton.dev/v1beta1
+kind: Task
+metadata:
+  name: cosmic-static-resource-build-task
+  namespace: tekton-pipelines
+spec:
+  description: >-
+    这个Task用于静态资源构建。任务模版负责人：高伟，工号47205
+  params:
+    - name: runId
+      description: "devops流水线运行ID"
+    - name: taskId
+      description: "devops流水线任务ID"
+    - name: branch
+      description:  "分支名称"
+    - name: jfrogKey
+      description:  "上传制品库标识"
+    - name: artifactoryUrl
+      description:  "制品地址"
+    - name: updateArtifactsUrl
+      description:  "更新制品信息API接口地址"
+    - name: buildNum
+    - name: updateProcessUrl
+    - name: scmUrl
+    - name: appName
+    - name: uploadPath
+    - name: triggerName
+      description: "触发人名称"
+    - name: productNum
+      description: "产品编码"
+    - name: buildTime
+      description: "构建开始时间"
+    - name: scriptUrl
+      description: "脚本库地址"
+    - name: scriptBranch
+      description: "使用的脚本分支"
+  steps:
+    - name: clone
+      image: 172.17.54.12:1180/tekton/git-init:v0.26.0
+      workingDir: /workspace/$(params.appName)
+      script: |
+        #!/bin/sh
+        echo "172.17.201.39  gitlab.kingdee.com">>/etc/hosts
+        git config --global --unset http.proxy
+        set -eu -o pipefail
+        CHECKOUT_DIR="./"
+        /ko-app/git-init \
+              -url "$(params.scmUrl)" \
+              -revision "$(params.branch)" \
+              -path "$CHECKOUT_DIR" \
+              -sslVerify="false"
+        commitId=`git rev-parse HEAD`
+        email=`git log --pretty=format:"%ce" -n1`
+        echo "${commitId}">../commitId.txt
+        echo "${email}">../email.txt
+    - name: pull-script
+      image: 172.17.54.12:1180/open-source/alpine/git:v2.24.3
+      workingDir: /workspace
+      script: |
+        #!/usr/bin/env ash
+        set -xe
+        ls -a
+        mkdir - p script
+        cd ./script&&git clone $(params.scriptUrl) -b $(params.scriptBranch)
+        scriptCommitId=`cd ./tekton&&git rev-parse HEAD`
+        echo "${scriptCommitId}">../scriptCommitId.txt
+    - name: update-build-process-info
+      image: 172.17.54.12:1180/tekton/python:20220926.02
+      workingDir: /workspace
+      command: [ "/tmp/run.sh" ]
+      args:
+        - "$(params.runId)"
+        - "$(params.taskId)"
+        - "$(params.buildNum)"
+        - "20230109"
+        - "null"
+        - "null"
+        - "devopsPipeline"
+        - "$(params.updateProcessUrl)"
+        - "/workspace"
+    - name: app-build
+      image: 172.17.54.12:1180/devops/jenkins-bos-client:20230109
+      workingDir: /workspace
+      script: |
+        #!/bin/bash
+        echo "******************"
+        echo "开始打包"
+        commitId=`cd /workspace/$(params.appName)&&git rev-parse HEAD`
+        echo "生成package.properties"
+        current_time=`date '+%Y%m%d%H%M%S'`
+        echo GenerateNum=$(params.buildNum) >> /workspace/$(params.appName)/package.properties
+        echo CommitId=${commitId} >> /workspace/$(params.appName)/package.properties
+        echo BranchName=$(params.branch) >> /workspace/$(params.appName)/package.properties
+        echo ProjectName=webapp-$(params.appName) >> /workspace/$(params.appName)/package.properties
+        echo ZipName=webapp-$(params.appName).zip >> /workspace/$(params.appName)/package.properties
+        current_time_ge=`date '+%Y-%m-%d %H-%M-%S'`
+        echo GenerateTime=$current_time_ge >> /workspace/$(params.appName)/package.properties
+        cd $(params.appName)&&rm -rf .git README.md
+        zip -Dr webapp-$(params.appName).zip ./
+        echo "打包完成"
+        echo "******************"
+    - name: upload-artifacts-zip
+      image: 172.17.54.12:1180/devops/jfrog-cli:202510201739
+      workingDir: /workspace/$(params.appName)
+      script: |
+        #!/bin/sh
+        set -xe 
+        echo "******************"
+        echo "开始上传zip包"
+        JFROG_CLI_LOG_LEVEL=ERROR /usr/local/jfrog rt u './webapp-$(params.appName).zip'  cosmic-build-artifacts/$(params.uploadPath)/    --server-id=$(params.jfrogKey)  --flat=false  --quiet
+        echo "上传传制品库完成"
+    - name: update-artifacts-info
+      image: 172.17.54.12:1180/tekton/python:383-trace
+      workingDir: /workspace
+      script: |
+        #!/usr/bin/env python3
+        from __future__ import unicode_literals
+        import json
+        import sys
+        import requests
+        
+        class BuildArtifactsInfo:
+          artifactList = []
+          def __init__(self, artifactList):
+            self.artifactList = artifactList
+        
+        
+        class BuildArtifacts:
+          name = ""
+          url = ""
+          type = ""
+          size = 0.00
+        
+          def __init__(self, name, url, type, size):
+            self.name = name
+            self.url = url
+            self.type = type
+            self.size = size
+        
+        artifactList = []
+        artifact = BuildArtifacts("webapp-$(params.appName).zip", "$(params.artifactoryUrl)/webapp-$(params.appName).zip", "web", 0.00)
+        artifactList.append(artifact)
+        artifactsInfo = BuildArtifactsInfo(artifactList)
+        sonStr = json.dumps(artifactsInfo, default=lambda obj: obj.__dict__, sort_keys=True, indent=4, ensure_ascii=False)
+        print("当前请求体内容:")
+        print(sonStr)
+        jsonLoad = json.loads(sonStr)
+        targetUrl = "$(params.updateArtifactsUrl)"+"$(params.runId)"+"/"+"$(params.taskId)"
+        response = requests.post(url=targetUrl, json=jsonLoad)
+        print(response)
+    - name: upload-trace-server
+      image: 172.17.54.12:1180/tekton/python:383-trace
+      workingDir: /workspace/$(params.appName)
+      script: |
+        #!/bin/sh
+        set -ex
+        commitId=`cat ../commitId.txt`
+        python3 ../script/tekton/cosmic/common/reportToTraceForStaticResource.py --cloudName "webapp" --appName $(params.appName) --branchName $(params.branch) --buildNum $(params.buildNum) --scmUrl $(params.scmUrl) --commitId $commitId --artifactoryUrl $(params.artifactoryUrl) --triggerName $(params.triggerName) --buildTime $(params.buildTime) --appMD5 "null" --productNum $(params.productNum)
+    
+
+
+

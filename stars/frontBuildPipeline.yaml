@@ -1,0 +1,100 @@
+apiVersion: tekton.dev/v1beta1
+kind: Pipeline
+metadata:
+  namespace: tekton-pipelines
+  name: stars-front-pipeline
+spec:
+  description: >-
+    这个pipeline用于星辰苍穹前端应用构建。任务模版负责人：高伟，工号47205
+  workspaces:
+    - name: xc-dockerconfig
+    - name: kubeconfig
+    - name: shared-workspace
+  params:
+    - name: runId
+      description: "devops流水线运行ID"
+    - name: taskId
+      description: "devops流水线任务ID"
+    - name: branch
+      description:  "分支名称"
+    - name: buildNum
+    - name: "updateResultUrl"
+    - name: buildEnv
+    - name: scmUrl
+    - name: cloudName
+    - name: appName
+  tasks:
+    - name: package
+      workspaces:
+        - name: source
+          workspace: shared-workspace
+      taskRef:
+        name: stars-front-build-task
+      params:
+        - name: runId
+          value: $(params.runId)
+        - name: taskId
+          value: $(params.taskId)
+        - name: branch
+          value: $(params.branch)
+        - name: "buildNum"
+          value: $(params.buildNum)
+        - name: "buildEnv"
+          value: $(params.buildEnv)
+        - name: cloudName
+          value: $(params.cloudName)
+        - name: appName
+          value: $(params.appName)
+        - name: scmUrl
+          value: $(params.scmUrl)
+  finally:
+    - name: notify
+      taskRef:
+        name: notify
+      workspaces:
+        - name: source
+          workspace: shared-workspace
+      params:
+        - name: runId
+          value: $(params.runId)
+        - name: taskId
+          value: $(params.taskId)
+        - name: aggregateTasksStatus
+          value: "$(tasks.status)"
+        - name: fetch-code
+          value: "Succeeded"
+        - name: package
+          value: $(tasks.package.status)
+        - name: triggerName
+          value: "Null"
+        - name: scmUrl
+          value: $(params.scmUrl)
+        - name: branch
+          value: $(params.branch)
+        - name: artifactoryUrl
+          value: "null"
+        - name: currentDayLogUrl
+          value: "null"
+        - name: phone
+          value: "null"
+        - name: cloudName
+          value: "bos"
+        - name: appName
+          value: "dev-platform"
+        - name: buildNum
+          value: $(params.buildNum)
+        - name: codeSourceUrl
+          value: "null"
+        - name: unittestSourceUrl
+          value: "null"
+        - name: commitId
+          value: "Null"
+        - name: commitDate
+          value: "Null"
+        - name: email
+          value: "Null"
+        - name: authorName
+          value: "Null"
+        - name: updateResultUrl
+          value: $(params.updateResultUrl)
+

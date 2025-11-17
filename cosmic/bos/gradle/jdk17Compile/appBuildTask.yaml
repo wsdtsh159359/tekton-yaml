@@ -1,0 +1,200 @@
+apiVersion: tekton.dev/v1beta1
+kind: Task
+metadata:
+  name: cosmic-gradle-app-compile
+  namespace: tekton-pipelines
+spec:
+  description: >-
+    这个Task用于苍穹平台gradle应用构建，包括java代码、元数据。任务模版负责人：高伟，工号47205
+  results:
+    - name: commitDate
+      description: 提交时间
+    - name: email
+      description: 提交邮箱
+    - name: authorName
+      description: 提交人名称
+  params:
+    - name: runId
+      description: "devops流水线运行ID"
+    - name: taskId
+      description: "devops流水线任务ID"
+    - name: invokeType
+    - name: packageType
+      description: "打包类型:all/app/datamodel"
+    - name: includeUnittest
+      description: "是否需要单元测试打包"
+    - name: unittestPackageType
+      description: "单元测试打包类型"
+    - name: includeDemo
+      description: "是否需要Demo打包"
+    - name: webappScope
+      default: "false"
+      description: "webapp打包参数"
+    - name: buildTime
+      description: "构建开始时间yyyy-MM-ss HH:mm:ss"
+    - name: triggerName
+      description: "触发人名称"
+      default: "cicd"
+    - name: uploadPath
+      description: "上传路径"
+    - name: artifactoryUrl
+      description: "制品地址"
+    - name: buildImageName
+      description: "构建镜像名称"
+    - name: buildImageVersion
+      description:  "构建镜像版本号"
+    - name: scriptUrl
+      description:  "脚本库地址"
+    - name: scriptBranch
+      description:  "使用的脚本分支"
+    - name: cloudName
+      description:  "云名称"
+    - name: appName
+      description:  "应用名称"
+    - name: sql_build_version
+      description:  "sql版本"
+    - name: branch
+      description:  "分支名称"
+    - name: scmUrl
+      description:  "源码库地址"
+    - name: buildNum
+      description:  "构建编号"
+    - name: jfrogKey
+      description:  "制品库标识"
+    - name: updateProcessUrl
+      description:  "构建服务接口地址，告诉构建服务tekton已经启动"
+    - name: updateArtifactsUrl
+      description:  "构建服务接口地址，更新构建服务制品zip信息"
+    - name: buildType
+      description: "构建类型build/review"
+    - name: productNum
+      description: "产品编码"
+    - name: dlType
+      description: "下载依赖类型develop/hotfix"
+    - name: dependcyFeatureName
+      description: "下载依赖feature名称:devfi/patchfi/feature_sit....."
+    - name: mvnEnv
+      description: "mvn编译环境变量"
+      default: "feature"
+    - name: isStartCspScan
+      description: "是否开启CSP扫描"
+    - name: isTestEnv
+      default: "true"
+      description: "是否开发测试环境"
+
+  steps:
+  - name: clone
+    image: 172.17.54.12:1180/tekton/git-init:1.5
+    workingDir: /workspace/$(params.appName)
+    command: [ "/tmp/run.sh" ]
+    args:
+      - "/workspace/$(params.appName)"
+      - "$(params.scmUrl)"
+      - "$(params.branch)"
+  - name: pull-script
+    image: 172.17.54.12:1180/open-source/alpine/git:v2.24.3
+    workingDir: /workspace
+    script: |
+      #!/usr/bin/env ash
+      set -xe
+      ls -a
+      mkdir - p script
+      cd ./script&&git clone $(params.scriptUrl) -b $(params.scriptBranch)
+      scriptCommitId=`cd ./tekton&&git rev-parse HEAD`
+      echo "${scriptCommitId}">../scriptCommitId.txt
+  - name: pull-dependcy-jar
+    image: 172.17.54.12:1180/devops/pull-dependcy-jar:20230413
+    workingDir: /workspace/$(params.appName)
+    command: [ "/tmp/run.sh" ]
+    args:
+      - "$(params.appName)"
+      - "$(params.dlType)"
+      - "$(params.dependcyFeatureName)"
+      - "$(params.jfrogKey)"
+      - "bos"
+  - name: app-build
+    image: $(params.buildImageName):$(params.buildImageVersion)
+    workingDir: /workspace/$(params.appName)
+    script: |
+            #!/usr/bin/env bash
+            set -xe
+            commitId=`cat ../commitId.txt`
+            echo "当前获取的commitId:${commitId}"
+            if [  -d "repository/biz" ]; then
+                   mkdir -p /home/jenkins/biz
+                   cp -rf repository/biz/*.jar /home/jenkins/biz/||true
+            fi
+            if [  -d "repository/bos" ]; then
+               mkdir -p /home/jenkins/bos
+               cp -rf repository/bos/*.jar /home/jenkins/bos/||true
+            fi
+            if [  -d "repository/trd" ]; then
+               mkdir -p /home/jenkins/trd
+               cp -rf repository/trd/*.jar /home/jenkins/trd/||true
+            fi
+            if [  -d "repository/unittest" ]; then
+               mkdir -p /home/jenkins/build-unittest/biz;
+               cp -rf repository/unittest/*.jar /home/jenkins/build-unittest/biz||true
+            fi
+            chmod +x ../script/tekton/cosmic/bos/gradle/jdk17Compile/compile.sh
+            formatDate=`git log --pretty=format:"%ad" -n1 --date=format:'%Y-%m-%d %H:%M:%S'`
+            commitDate=`date -d "${formatDate}" +%s`
+            email=`git log --pretty=format:"%ce" -n1`
+            triggerName=$(params.triggerName)
+            authorName=`git log --pretty=format:"%an" -n1`
+            needJar="true"
+            needDm="false"
+            dataModelPath=""
+            if [  "$(params.packageType)" == "all" ];then
+                needDm="true"
+                needJar="true"
+                dataModelPath="/workspace/$(params.appName)/datamodel/$(params.cloudName)"
+            elif [  "$(params.packageType)" == "datamodel" ];then
+                needDm="true"
+                dataModelPath="/workspace/$(params.appName)/datamodel/$(params.cloudName)"
+            else
+                echo "只打包java代码"
+            fi
+            # 开始业务代码编译
+            ../script/tekton/cosmic/bos/gradle/jdk17Compile/compile.sh $(params.cloudName)-$(params.appName) /workspace/$(params.appName) $(params.packageType) /workspace/script/tekton/cosmic/bos-upgrade-1.0.jar "${dataModelPath}" $(params.branch) $(params.sql_build_version) $(params.buildImageName):$(params.buildImageVersion) $(params.buildNum) $commitId $(params.cloudName) $(params.appName) $(params.scmUrl) $triggerName true
+            if [  -d "code" ]; then
+               if [  "$(params.branch)" == "release" ];then
+                 symbol="baseline_smoke-$(params.cloudName)-$(params.appName)"
+               else
+                 symbol="$(params.dependcyFeatureName)-$(params.cloudName)-$(params.appName)"
+               fi
+               echo '{"commitId":"'"${commitId}"'","branchName":"$(params.branch)","buildNum":"$(params.buildNum)","symbol":"$(params.dependcyFeatureName)-$(params.cloudName)-$(params.appName)"}'>code/buildInfo.json
+               cd code&&zip -rq resource.zip *&&mv resource.zip ../
+               cd ..
+            fi
+            chmod a+x ../script/tekton/cosmic/bos/gradle/jdk17Compile/unittestCompile.sh
+            if [  -d "unittest/code/" ]; then
+               echo "  ******************"
+               echo "【开始单元测试代码编译打包】"
+               if [  "$(params.includeUnittest)" == "true" ];then
+                    if [  -d "repository/unittest" ]; then
+                               mkdir -p /home/jenkins/build-unittest/biz
+                               cp -rf repository/unittest/*.jar /home/jenkins/build-unittest/biz/
+                    fi
+                    testModuleName=$(params.cloudName)-$(params.appName)-unittest
+                    ../script/tekton/cosmic/bos/gradle/jdk17Compile/unittestCompile.sh $(params.cloudName)-$(params.appName) $testModuleName /workspace/$(params.appName) true /workspace/script/tekton/cosmic/bos-upgrade-1.0.jar /workspace/$(params.appName)/unittest/datamodel $(params.sql_build_version) $(params.cloudName)
+                    if [  "$(params.branch)" == "release" ];then
+                       symbol="baseline_smoke-$(params.cloudName)-$(params.appName)"
+                    else
+                       symbol="$(params.dependcyFeatureName)-$(params.cloudName)-$(params.appName)"
+                    fi
+                    echo '{"commitId":"'"${commitId}"'","branchName":"$(params.branch)","buildNum":"$(params.buildNum)","symbol":"$(params.dependcyFeatureName)-$(params.cloudName)-$(params.appName)"}'>unittest/buildInfo.json
+                    cd unittest&&zip -rq test-resource.zip *&&mv test-resource.zip ../
+                    cd ..
+               fi
+            else
+            echo "当前应用没有单元测试代码需要构建"
+            fi
+            if [  -d "unittest/demo" ]; then
+                     if [  "$(params.includeDemo)" == "true" ];then
+                           testModuleName=$(params.cloudName)-$(params.appName)-demo
+                           ../script/tekton/cosmic/bos/gradle/jdk17Compile/unittestCompile.sh $(params.cloudName)-$(params.appName) $testModuleName /workspace/$(params.appName) true /workspace/script/tekton/cosmic/bos-upgrade-1.0.jar /workspace/$(params.appName)/unittest/demo $(params.sql_build_version) $(params.cloudName)
+                     fi
+            fi
+            echo "查看当前目录:"
+            ls -a

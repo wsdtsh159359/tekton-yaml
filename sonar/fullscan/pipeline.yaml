@@ -1,0 +1,103 @@
+apiVersion: tekton.dev/v1beta1
+kind: Pipeline
+metadata:
+  namespace: tekton-pipelines
+  name: cosmic-sonar-full-scan-pipeline
+spec:
+  params:
+    - name: SONAR_HOST_URL
+      description: sonarqube服务端地址
+    - name: codeUrl
+      description: "java代码"
+    - name: classUrl
+      description: "class文件"
+    - name: projectKey
+      description: 项目标识
+    - name: projectName
+      description: 项目名称
+    - name: moduleName
+      description: 应用名称
+    - name: version
+      description: 项目版本
+    - name: branch
+      description: 分支名称
+    - name: buildNum
+      description: 构建编号
+    - name: sonarServerKey
+      description: sonarqube服务ID
+    - name: checkPoint
+      description: 质量门禁检查点
+    - name: productNumber
+      description: 产品编码
+    - name: pipelineRunID
+      description: 流水线运行ID
+    - name: cspTaskId
+      description: 扫描任务ID
+    - name: image
+      description: 扫描任务ID
+    - name: callbackUrl
+      description: 回调地址
+  tasks:
+    - name: sonar-scanner
+      taskRef:
+        name: sonarqube-full-scanner
+      params:
+        - name: codeUrl
+          value: $(params.codeUrl)
+        - name: classUrl
+          value: $(params.classUrl)
+        - name: SONAR_HOST_URL
+          value: $(params.SONAR_HOST_URL)
+        - name: projectKey
+          value: $(params.projectKey)
+        - name: projectName
+          value: $(params.projectName)
+        - name: moduleName
+          value: $(params.moduleName)
+        - name: version
+          value: $(params.version)
+        - name: branch
+          value: $(params.branch)
+        - name: buildNum
+          value: $(params.buildNum)
+        - name: sonarServerKey
+          value: $(params.sonarServerKey)
+        - name: checkPoint
+          value: $(params.checkPoint)
+        - name: productNumber
+          value: $(params.productNumber)
+        - name: pipelineRunID
+          value: $(params.pipelineRunID)
+        - name: cspTaskId
+          value: $(params.cspTaskId)
+        - name: image
+          value: $(params.image)
+  finally:
+    - name: invoke-csp-recored
+      params:
+        - name: cspTaskId
+          value: $(params.cspTaskId)
+        - name: scanStatus
+          value: "$(tasks.sonar-scanner.status)"
+        - name: callbackUrl
+          value: $(params.callbackUrl)
+      taskSpec:
+        params:
+          - name: scanStatus
+          - name: cspTaskId
+          - name: callbackUrl
+        steps:
+          - image: 172.17.54.12:1180/open-source/ubuntu:20230713
+            name: print-task-status
+            script: |
+              #!/usr/bin/env bash
+              echo "sonar客户端扫描结果:$(params.scanStatus)"
+              if [ $(params.scanStatus) == "Succeeded" ]
+              then
+                message="finish"
+              else
+                message="Failed"
+              fi  
+              curl -X GET "$(params.callbackUrl)/code-scan-platform/csp/record?taskId=$(params.cspTaskId)&message=${message}" -H "accept: */*"
+              
+

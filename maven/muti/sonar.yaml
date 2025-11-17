@@ -1,0 +1,37 @@
+apiVersion: tekton.dev/v1beta1
+kind: Task
+metadata:
+  name: sonar-scanner
+  namespace: tekton-pipelines
+  labels:
+    app.kubernetes.io/version: "0.1"
+  annotations:
+    tekton.dev/pipelines.minVersion: "0.12.1"
+    tekton.dev/tags: sonar-tool
+    tekton.dev/displayName: " sonar-scanner"
+spec:
+  description: >-
+    This Task is maven task to sonar-scanner java projects.
+  params:
+  - name: moduleName
+    type: string
+  workspaces:
+    - name: maven
+      optional: true
+      mountPath: /usr/local/repository
+    - name: source
+  steps:
+    - name: sonar-scanner
+      image: 172.17.54.12:1180/kingdee/sonarscanner:20220222
+      workingDir: $(workspaces.source.path)    
+      script: |
+         #!/usr/bin/env bash
+         echo "开始sonar代码扫描"
+         cd $(params.moduleName)/$(params.moduleName)&&ls -a&&sonar-scanner \
+         -Dsonar.host.url=http://172.17.201.20:31781 \
+         -Dsonar.login=5421a8f4bdd9987259febc5f26c7f8c515d96db7 \
+         -Dsonar.projectKey=\$(params.moduleName) \
+         -Dsonar.projectName=\$(params.moduleName) \
+         -Dsonar.sources=src/main \
+         -Dsonar.sourceEncoding=UTF-8 \
+         -Dsonar.java.binaries=target/classes 

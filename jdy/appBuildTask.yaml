@@ -1,0 +1,324 @@
+apiVersion: tekton.dev/v1beta1
+kind: Task
+metadata:
+  name: jdy-app-build
+  namespace: tekton-pipelines
+spec:
+  description: >-
+    这个Task用于精斗云业务应用构建，任务模版负责人：高建林，工号62827
+  results:
+    - name: commitDate
+      description: 提交时间
+    - name: email
+      description: 提交邮箱
+    - name: authorName
+      description: 提交人名称
+    - name: appImageName
+      description: 应用镜像名称
+    - name: digest
+      description: digest
+    - name: longCommitId
+      description: 源代码提交记录长Id
+    - name: dmArtifactsPath
+      description: 元数据包存储路径
+  workspaces:
+    - name: xc-dockerconfig
+      mountPath: /kaniko/.docker
+    - name: mvn
+      mountPath: /usr/local/repository
+  params:
+    - name: "runId"
+      default: ""
+    - name: "taskId"
+      default: ""
+    - name: "productNum"
+      default: ""
+    - name: "buildType"
+      default: ""
+    - name: "updateArtifactsUrl"
+      default: ""
+    - name: "updateProcessUrl"
+      default: ""
+    - name: "updateResultUrl"
+      default: ""
+    - name: "codeSourceUrl"
+      default: ""
+    - name: "unittestSourceUrl"
+      default: ""
+    - name: "buildImageVersion"
+      default: "jdk21_20240801"
+    - name: "scriptUrl"
+      default: ""
+    - name: "scriptBranch"
+      default: ""
+    - name: "cloudName"
+      default: ""
+    - name: "appName"
+      default: ""
+    - name: "branch"
+      default: ""
+    - name: "tagName"
+      default: ""
+    - name: "runType"
+      default: ""
+    - name: "scmUrl"
+      default: ""
+    - name: "buildNum"
+      default: ""
+    - name: "buildTime"
+      default: ""
+    - name: "isStartCspScan"
+      default: ""
+    - name: "triggerName"
+      default: "pipeline"
+    - name: "currentDayLogUrl"
+      default: "Null"
+    - name: "phone"
+      default: "17299999999"
+    - name: "mutilModule"
+      default: ""
+    - name: "moduleName"
+      default: ""
+    - name: "dockerFileName"
+      default: ""
+    - name: "codePath"
+      default: ""
+    - name: "imageTagName"
+      default: ""
+    - name: "uploadPath"
+      default: ""
+    - name: "buildScriptPath"
+      default: ""
+    - name: "isBuildImage"
+      default: "true"
+
+  steps:
+  - name: clone
+    image: 172.17.54.12:1180/tekton/git-init:v0.26.0
+    workingDir: /workspace/$(params.cloudName)-$(params.appName)/$(params.branch)/$(params.buildNum)
+    script: |
+        #!/bin/sh
+        echo "172.17.201.39  gitlab.kingdee.com">>/etc/hosts
+        git config --global --unset http.proxy
+        set -eu -o pipefail
+        CHECKOUT_DIR="./"
+        /ko-app/git-init \
+              -url "$(params.scmUrl)" \
+              -revision "$(params.branch)" \
+              -path "$CHECKOUT_DIR" \
+              -sslVerify="false"
+        commitId=`git rev-parse --short HEAD`
+        longcommitId=`git rev-parse HEAD`
+        appname=$(basename `git rev-parse --show-toplevel`)
+        email=`git log --pretty=format:"%ce" -n1`
+        echo "${commitId}">./commitId.txt
+        echo "${longcommitId}">./longcommitId.txt
+        echo "${email}">./email.txt
+        echo "${appname}">./appname.txt
+  - name: update-build-process-info
+    image: 172.17.54.12:1180/tekton/python:20230802
+    workingDir: /workspace
+    command: [ "/tmp/xcRun.sh" ]
+    args:
+      - "$(params.runId)"
+      - "$(params.taskId)"
+      - "$(params.buildNum)"
+      - "$(params.buildImageVersion)"
+      - "$(params.scriptUrl)"
+      - "$(params.scriptBranch)"
+      - "devopsPipeline"
+      - "$(params.updateProcessUrl)"
+      - "/workspace/$(params.cloudName)-$(params.appName)/$(params.branch)/$(params.buildNum)"
+  - name: pull-script
+    image: 172.17.54.12:1180/open-source/alpine/git:v2.24.3
+    workingDir: /workspace
+    script: |
+        #!/usr/bin/env ash
+        set -xe
+        ls -a
+        mkdir - p script
+        cd ./script&&git clone $(params.scriptUrl) -b $(params.scriptBranch)
+        scriptCommitId=`cd ./tekton&&git rev-parse HEAD`
+        pwd
+        echo "${scriptCommitId}">../scriptCommitId.txt
+  - name: csp-scan
+    image: 172.17.54.12:1180/tekton/python:383-trace
+    workingDir: /workspace
+    script: |
+        #!/bin/sh
+        set -e
+        commitId=`cat /workspace/$(params.cloudName)-$(params.appName)/$(params.branch)/$(params.buildNum)/longcommitId.txt`
+        email=`cat /workspace/$(params.cloudName)-$(params.appName)/$(params.branch)/$(params.buildNum)/email.txt`
+        #canCiStart="false"
+        #if [ "$(params.branch)" == "patch" || "$(params.branch)" == "release" || ];then
+        canCiStart="true"
+        python3 ./script/tekton/cosmic/common/cspScan.py $(params.cloudName)-$(params.appName) ${canCiStart} $(params.buildImageVersion) $commitId null $(params.buildNum) null null $(params.branch) $(params.productNum) $email
+        #else
+            #echo "非主干分支不进行DC扫描"
+        #fi
+  - name: pull-build-sh
+    image: 172.17.54.12:1180/open-source/alpine/git:v2.24.3
+    workingDir: /workspace
+    script: |
+      #!/usr/bin/env ash
+      set -xe
+      ls -a
+      rm -rf /workspace/sh_script
+      mkdir -p sh_script
+      cd ./sh_script&&git clone http://gitlab.kingdee.com/jdy/base/k8s.git -b master
+      pwd
+      ls -a
+      shScriptCommitId=`cd ./k8s/sh&&git rev-parse HEAD`
+      pwd
+      ls -a
+      #cp -r ./k8s/sh/build.sh /workspace/$(params.cloudName)-$(params.appName)/$(params.branch)/$(params.buildNum)
+      echo "${shScriptCommitId}">../shScriptCommitId.txt
+  - name: app-build
+    image: 172.17.54.12:1180/jdy/build:$(params.buildImageVersion)
+    workingDir: /workspace/$(params.cloudName)-$(params.appName)/$(params.branch)/$(params.buildNum)
+    script: |
+        #!/usr/bin/env bash
+        set -xe
+        #cd /workspace/sh_script/k8s/sh
+        echo "开始构建"
+        echo "buildImageVersion:"
+        echo $(params.buildImageVersion)
+        commitId=`cat /workspace/$(params.cloudName)-$(params.appName)/$(params.branch)/$(params.buildNum)/commitId.txt`
+        echo "commitId:${commitId}"
+        longCommitId=`cat /workspace/$(params.cloudName)-$(params.appName)/$(params.branch)/$(params.buildNum)/longcommitId.txt`
+        echo -n "longCommitId:${longCommitId}"
+        echo "_____________________"
+        chmod 777 /workspace/sh_script/k8s/$(params.buildScriptPath)
+        bash /workspace/sh_script/k8s/$(params.buildScriptPath) /workspace/$(params.cloudName)-$(params.appName)/$(params.branch)/$(params.buildNum) $(params.moduleName)
+        echo "查看编译后的文件夹："
+        ls /workspace/$(params.cloudName)-$(params.appName)/$(params.branch)/$(params.buildNum)
+        echo reg.jdy.com/jdy/$(params.cloudName)-$(params.appName):$(params.imageTagName) > /workspace/$(params.cloudName)-$(params.appName)/$(params.branch)/$(params.buildNum)/appImageName.txt
+        echo -n reg.jdy.com/jdy/$(params.cloudName)-$(params.appName):$(params.imageTagName) > $(results.appImageName.path)
+  - name: create-resource-zip
+    image: 172.17.54.12:1180/devops/build:sunJdk1.8
+    workingDir: /workspace/$(params.cloudName)-$(params.appName)/$(params.branch)/$(params.buildNum)
+    script: |
+      #!/usr/bin/env bash 
+      set -xe
+      desPath=/workspace/sonarCode
+      if [ "$(params.buildType)" == "web" ]; then
+           echo "当前为前端构建，不上传resource.zip"
+      else
+        rm -rf $desPath||true
+        mkdir -p $desPath
+        if [ -z "$(params.moduleName)" ]; then
+           cp -r ./* /workspace/sonarCode/
+        else   
+           find ./ -maxdepth 3  -type d -name target -print0 | while IFS= read -r -d ''; do
+                srcPath="$REPLY"
+                srcPath=${srcPath//target}
+                srcPath=${srcPath//./}
+                if [  -n "${srcPath}" ] && [ "${srcPath}" != "/" ] && [ "${srcPath}" != "./" ]; then
+                   mkdir -p $desPath/${srcPath}
+                   cp -r ./$srcPath/* $desPath/${srcPath}
+                fi 
+           done
+        fi
+        cd /workspace/sonarCode/
+        #find /workspace/sonarCode/ -type f \( -name "*.jar" -o -name "*.war" \) -exec rm -f {} \;
+        zip -rq -1 resource.zip ./* --exclude="datamodel/*"
+      fi
+  - name: jdy-upload-artifacts-zip
+    image: 172.17.54.12:1180/devops/jfrog-cli:20241220
+    workingDir: /workspace
+    script: |
+      #!/bin/sh
+      set -e
+      if [  -e "/workspace/sonarCode/resource.zip" ]; then
+            # 开启传输层压缩compress（默认是 false）
+            # 调大分块至50MBchunk-size（或 100MB，根据网络调整
+            # 开启多线程上传
+           /usr/local/jfrog rt u "/workspace/sonarCode/resource.zip" "jdy-resource-repo/$(params.uploadPath)/" --server-id="source"  --threads=8 
+      fi
+  - name: build-and-push
+    workingDir: /workspace/$(params.cloudName)-$(params.appName)/$(params.branch)/$(params.buildNum)
+    image: 172.17.54.12:1180/tekton/kaniko:v1.9.0
+    script: |
+      #!/bin/sh
+      set -xe
+      if [ "$(params.isBuildImage)" = "true" ]; then
+          /kaniko/executor \
+          --dockerfile=/workspace/$(params.cloudName)-$(params.appName)/$(params.branch)/$(params.buildNum)/$(params.dockerFileName) \
+          --context=/workspace/$(params.cloudName)-$(params.appName)/$(params.branch)/$(params.buildNum) \
+          --destination=reg.jdy.com/jdy/$(params.cloudName)-$(params.appName):$(params.imageTagName) \
+          --cache=true \
+          --cache-copy-layers=true \
+          --oci-layout-path=/workspace/$(params.cloudName)-$(params.appName)/$(params.branch)/$(params.buildNum)/image-digest
+      else
+          echo "不制作镜像，跳过此步骤"
+      fi
+    securityContext:
+      runAsUser: 0
+  - name: write-digest
+    workingDir: /workspace/$(params.cloudName)-$(params.appName)/$(params.branch)/$(params.buildNum)
+    image: 172.17.54.12:1180/tekton/imagedigestexporter:v20250814
+    script: |
+      #!/bin/sh
+      set -xe
+      if [ "$(params.isBuildImage)" = "true" ]; then
+        /ko-app/imagedigestexporter \
+        -images='[{"name":"reg.jdy.com/jdy/$(params.cloudName)-$(params.appName):$(params.imageTagName)","type":"image","url":"reg.jdy.com/jdy/$(params.cloudName)-$(params.appName):$(params.imageTagName)","digest":"","OutputImageDir":"/workspace/$(params.cloudName)-$(params.appName)/$(params.branch)/$(params.buildNum)/image-digest"}]' \
+        -terminationMessagePath=/workspace/$(params.cloudName)-$(params.appName)/$(params.branch)/$(params.buildNum)/image-digested
+      else
+           echo "不制作镜像，跳过此步骤"
+      fi
+  - name: digest-to-results
+    workingDir: /workspace/$(params.cloudName)-$(params.appName)/$(params.branch)/$(params.buildNum)
+    image: 172.17.54.12:1180/tekton/stedolan/jq:latest
+    script: |
+      #!/bin/sh
+      set -xe
+      if [ "$(params.isBuildImage)" = "true" ]; then
+        cat ./image-digested
+        cat ./image-digested | jq -j '.[0].value' | tee digest.txt
+        digest=`cat digest.txt`
+        echo "当前镜像digest:${digest}"
+        echo -n "${digest}" > $(results.digest.path)
+      else
+        echo "不制作镜像，跳过此步骤"
+      fi
+  - name: update-artifacts-info
+    image: 172.17.54.12:1180/tekton/update-stars-artifacts-info:20231128
+    workingDir: /workspace/$(params.cloudName)-$(params.appName)/$(params.branch)/$(params.buildNum)
+    script: |
+      #!/bin/sh
+      set -e
+      if [ "$(params.isBuildImage)" = "true" ]; then
+          appImageName=`cat appImageName.txt`
+          python3 /tmp/updateStarsArtifactsInfo.py "$(params.runId)" "$(params.taskId)" "$(params.buildNum)"  "$(params.updateArtifactsUrl)" "${appImageName}" ""
+      else
+          echo "不制作镜像，跳过此步骤"
+      fi
+  - name: jdy-upload-trace-server
+    image: 172.17.54.12:1180/tekton/python:383-trace
+    workingDir: /workspace/$(params.cloudName)-$(params.appName)/$(params.branch)/$(params.buildNum)
+    script: |
+      #!/bin/sh
+      set -xe
+      if [ "$(params.isBuildImage)" = "true" ]; then
+        echo "productNum:"$(params.productNum)
+        digest=`cat digest.txt`
+        appImageName=`cat appImageName.txt`
+        commitId=`cat /workspace/$(params.cloudName)-$(params.appName)/$(params.branch)/$(params.buildNum)/longcommitId.txt`
+        branchName=$(params.branch)
+        tagName=$(params.tagName)
+        triggerName=$(params.triggerName)
+        appName=$(params.appName)
+        generateNum=$(params.buildNum)
+        scmUrl=$(params.scmUrl)
+        cloudName=$(params.cloudName)
+        productNum=$(params.productNum)
+        metaKey="null"
+        metaValue="null"
+        metaDesc="null"
+        dmArtifactsPath="null"
+        dmMD5="null"
+        python3 /workspace/script/tekton/cosmic/common/reportToTraceForStars.py $appImageName $digest $branchName $tagName $commitId $triggerName $appName $generateNum $scmUrl $cloudName $productNum $metaKey $metaValue $metaDesc $dmArtifactsPath $dmMD5
+      else
+        echo "不制作镜像，不上传追溯"
+      fi

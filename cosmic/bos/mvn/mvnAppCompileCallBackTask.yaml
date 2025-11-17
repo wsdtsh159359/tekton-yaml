@@ -1,0 +1,71 @@
+apiVersion: tekton.dev/v1beta1
+kind: Task
+metadata:
+  name: mvn-app-compile-callback
+  namespace: tekton-pipelines
+spec:
+  description: >-
+    这个Task用于构建回调pipeline。
+  params:
+    - name: runId
+      description: "devops流水线运行ID"
+    - name: taskId
+      description: "devops流水线任务ID"
+    - name: aggregateTasksStatus
+      description: "流水线状态"
+    - name: triggerName
+      description:  "触发人名称"
+    - name: scmUrl
+      description:  "源码库地址"
+    - name: branch
+      description:  "分支名称"
+    - name: artifactoryUrl
+      description: "制品地址"
+      default: "Null"
+    - name: currentDayLogUrl
+      description: "当天日志地址"
+    - name: phone
+      description: "触发人电话号码"
+    - name: cloudName
+      description: "触发人电话号码"
+    - name: appName
+      description: "云名称"
+    - name: buildNum
+      description: "应用名称"
+    - name: codeSourceUrl
+      description: "代码源码包地址"
+    - name: unittestSourceUrl
+      description: "单元测试源码包地址"
+    - name: updateResultUrl
+    - name: package
+    - name: invokeType
+  steps:
+    - name: invoke-interface
+      image: 172.17.54.12:1180/open-source/ubuntu:20230713
+      workingDir: /workspace
+      script: |
+        #!/bin/bash
+        set -xe
+        failTaskName="null"
+        failType=0
+        reason="null"
+        if [ $(params.aggregateTasksStatus) == "Failed" ]
+        then
+            state="4"
+            reason="拉取gitlab源码仓库失败"
+            failTaskName="fetch-code"
+            failType=3
+            if [ $(params.package) == "Failed" ]
+            then
+                failTaskName="package"
+                failType=1
+                reason="代码编译失败"
+            fi
+        elif [ $(params.aggregateTasksStatus) == "Succeeded" ]
+        then
+             state="3"
+             echo "查看当前目录："
+        else
+             state="5"
+        fi
+        curl -X POST "$(params.updateResultUrl)/$(params.runId)/$(params.taskId)/$state" -H "accept: */*" -H "Content-Type: application/json"

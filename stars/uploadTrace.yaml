@@ -1,0 +1,52 @@
+apiVersion: tekton.dev/v1beta1
+kind: Task
+metadata:
+  name: xk-upload-trace
+  namespace: tekton-pipelines
+spec:
+  description: >-
+    这个Task用于星辰应用上传追溯服务。任务模版负责人：高伟，工号47205
+  workspaces:
+    - name: source
+      mountPath: /var/kingdee/xc
+  params:
+    - name: cloudName
+    - name: appName
+    - name: buildNum
+    - name: appImageName
+    - name: branch
+    - name: tagName
+    - name: longCommitId
+    - name: triggerName
+    - name: metaKey
+    - name: metaValue
+    - name: metaDesc
+    - name: digest
+    - name: scmUrl
+    - name: dmArtifactsPath
+  steps:
+  - name: xc-upload-trace-server
+    image: 172.17.54.12:1180/tekton/python:383-trace
+    workingDir: $(workspaces.source.path)/$(params.cloudName)-$(params.appName)/$(params.branch)/$(params.buildNum)
+    script: |
+      #!/bin/sh
+      set -xe
+      appImageName=$(params.appImageName)
+      digest=$(params.digest)
+      branchName=$(params.branch)
+      tagName=$(params.tagName)
+      commitId=$(params.longCommitId)
+      triggerName=$(params.triggerName)
+      appName=$(params.appName)
+      generateNum=$(params.buildNum)
+      scmUrl=$(params.scmUrl)
+      cloudName=$(params.cloudName)
+      productNum="jdyV7"
+      metaKey=$(params.metaKey)
+      metaValue=$(params.metaValue)
+      metaDesc=$(params.metaDesc)
+      dmArtifactsPath=$(params.dmArtifactsPath)
+      dmMD5="null"
+      python3 $(workspaces.source.path)/tekton/cosmic/common/reportToTraceForStars.py $appImageName $digest $branchName $tagName $commitId $triggerName $appName $generateNum $scmUrl $cloudName $productNum $metaKey $metaValue $metaDesc $dmArtifactsPath $dmMD5
+     
+  

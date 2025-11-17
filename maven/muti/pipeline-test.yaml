@@ -1,0 +1,29 @@
+apiVersion: tekton.dev/v1beta1
+kind: Pipeline
+metadata:
+  namespace: tekton-pipelines
+  name: micro-service-pipeline
+spec:
+  workspaces:
+    - name: maven-repo
+    - name: dockerconfig
+    - name: kubeconfig
+  params:
+    - name: url
+    - name: imageUrl
+    - name: imageTag
+    - name: revision
+      default: master
+    - name: moduleName
+  tasks:
+    - name: run-build
+      taskRef:
+        name: maven-build-test
+      workspaces:
+        - name: maven
+          workspace: maven-repo
+      params:
+        - name: moduleName
+          value: "$(params.moduleName)"
+        - name: url
+          value: "$(params.revision)"

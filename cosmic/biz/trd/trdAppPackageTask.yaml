@@ -1,0 +1,218 @@
+apiVersion: tekton.dev/v1beta1
+kind: Task
+metadata:
+  name: biz-trd-package-task
+  namespace: tekton-pipelines
+spec:
+  description: >-
+    这个Task用于星瀚业务第三方包构建，包括第三方jar包。任务模版负责人：
+  results:
+    - name: commitDate
+      description: 提交时间
+    - name: email
+      description: 提交邮箱
+    - name: authorName
+      description: 提交人名称
+  params:
+    - name: runId
+      description: "devops流水线运行ID"
+    - name: taskId
+      description: "devops流水线任务ID"
+    - name: invokeType
+    - name: webappScope
+      default: "false"
+      description: "webapp打包参数"
+    - name: buildTime
+      description: "构建开始时间yyyy-MM-ss HH:mm:ss"
+    - name: triggerName
+      description: "触发人名称"
+      default: "cicd"
+    - name: uploadPath
+      description: "上传路径"
+    - name: artifactoryUrl
+      description: "制品地址"
+    - name: buildImageVersion
+      description:  "构建版本号"
+      default: "7.0.0"
+    - name: scriptUrl
+      description:  "脚本库地址"
+    - name: scriptBranch
+      description:  "使用的脚本分支"
+    - name: cloudName
+      description:  "云名称"
+    - name: appName
+      description:  "应用名称"
+    - name: sql_build_version
+      description:  "sql版本"
+    - name: branch
+      description:  "分支名称"
+    - name: scmUrl
+      description:  "源码库地址"
+    - name: buildNum
+      description:  "构建编号"
+    - name: jfrogKey
+      description:  "制品库标识"
+    - name: dlType
+      description:  "下载依赖类型develop/hotfix"
+    - name: dependcyFeatureName
+      description:  "下载依赖feature名称:devfi/patchfi/feature_sit....."
+    - name: updateProcessUrl
+      description:  "构建服务接口地址，告诉构建服务tekton已经启动"
+    - name: updateArtifactsUrl
+      description:  "构建服务接口地址，更新构建服务制品zip信息"
+    - name: buildType
+      description: "构建类型build/review"
+    - name: productNum
+      description: "产品编码"
+    - name: isStartCspScan
+  steps:
+    - name: clone
+      image: 172.17.54.12:1180/tekton/git-init:v0.26.0
+      workingDir: /workspace/$(params.appName)
+      script: |
+        #!/bin/sh
+        echo "172.17.201.39  gitlab.kingdee.com">>/etc/hosts
+        git config --global --unset http.proxy
+        set -eu -o pipefail
+        CHECKOUT_DIR="./"
+        /ko-app/git-init \
+              -url "$(params.scmUrl)" \
+              -revision "$(params.branch)" \
+              -path "$CHECKOUT_DIR" \
+              -sslVerify="false"
+        commitId=`git rev-parse HEAD`
+        email=`git log --pretty=format:"%ce" -n1`
+        echo "${commitId}">../commitId.txt
+        echo "${email}">../email.txt
+    - name: pull-script
+      image: 172.17.54.12:1180/open-source/alpine/git:v2.24.3
+      workingDir: /workspace
+      script: |
+        #!/usr/bin/env ash
+        set -xe
+        ls -a
+        mkdir - p script
+        cd ./script&&git clone $(params.scriptUrl) -b $(params.scriptBranch)
+        scriptCommitId=`cd ./tekton&&git rev-parse HEAD`
+        echo "${scriptCommitId}">../scriptCommitId.txt
+    - name: update-build-process-info
+      image: 172.17.54.12:1180/tekton/python:2022080201
+      workingDir: /workspace
+      script: |
+        #!/bin/sh
+        ls -a
+        set -xe
+        commitId=`cat commitId.txt`
+        echo "当前代码提交ID：${commitId}"
+        scriptCommitId=`cat scriptCommitId.txt`
+        echo "当前脚本提交ID:${scriptCommitId}"
+        python3 ./script/tekton/cosmic/common/updateBuildProcessInfo.py $(params.runId) $(params.taskId) "2" $(params.buildNum) $(params.buildImageVersion)  $(params.scriptUrl) $(params.scriptBranch) $commitId $scriptCommitId $(params.invokeType) $(params.updateProcessUrl)
+    - name: app-build
+      image: 172.17.54.12:1180/devops/build:sunJdk1.8
+      workingDir: /workspace/$(params.appName)
+      script: |
+        #!/usr/bin/env bash
+        set -xe
+        rm -rf /workspace/lib/trd/$(params.cloudName)-$(params.appName)||true
+        mkdir -p /workspace/lib/trd/$(params.cloudName)-$(params.appName)
+        
+        echo "生成package.properties"
+        current_time=`date '+%Y%m%d%H%M%S'`
+        commitId=`cat ../commitId.txt`
+        echo GenerateNum=$(params.buildNum) >> /workspace/lib/trd/$(params.cloudName)-$(params.appName)/package.properties
+        echo CommitId=${commitId} >> /workspace/lib/trd/$(params.cloudName)-$(params.appName)/package.properties
+        echo AppName=$(params.appName) >> /workspace/lib/trd/$(params.cloudName)-$(params.appName)/package.properties
+        echo ZipId=$(params.cloudName)-$(params.appName).$(params.branch).$(params.buildNum) >> /workspace/lib/trd/$(params.cloudName)-$(params.appName)/package.properties
+        echo CloudName=$(params.cloudName) >> /workspace/lib/trd/$(params.cloudName)-$(params.appName)/package.properties
+        echo BranchName=$(params.branch) >> /workspace/lib/trd/$(params.cloudName)-$(params.appName)/package.properties
+        echo ProjectName=$(params.cloudName)-$(params.appName) >> /workspace/lib/trd/$(params.cloudName)-$(params.appName)/package.properties
+        echo ZipName=$(params.cloudName)-$(params.appName).zip >> /workspace/lib/trd/$(params.cloudName)-$(params.appName)/package.properties
+        current_time_ge=`date '+%Y-%m-%d %H-%M-%S'`
+        echo GenerateTime=$current_time_ge >> /workspace/lib/trd/$(params.cloudName)-$(params.appName)/package.properties
+        rm -rf zip||true
+        cp -r *.jar /workspace/lib/trd/$(params.cloudName)-$(params.appName)
+        cd /workspace/lib/trd
+        zip -r $(params.cloudName)-$(params.appName).zip $(params.cloudName)-$(params.appName)
+        cd /workspace/$(params.appName)
+        mkdir -p result/zip
+        mv /workspace/lib/trd/$(params.cloudName)-$(params.appName).zip ./result/zip/
+    - name: upload-jar-dependcy
+      image: 172.17.54.12:1180/devops/jfrog-cli:20250515
+      workingDir: /workspace/$(params.appName)
+      script: |
+        #!/bin/sh
+        set -xe
+        if [  "$(params.buildType)" == "build" ]; then
+          if [  -d "/workspace/lib/trd/" ]; then
+             #mkdir -p /workspace/lib/trd/$(params.appName)
+             #find  -L /workspace/$(params.appName) -name "*.jar" -exec mv {} /workspace/lib/trd/$(params.appName) \;
+             /usr/local/jfrog rt u  "/workspace/lib/trd/$(params.cloudName)-$(params.appName)/*.jar" "cosmic-build-dependencies/$(params.dependcyFeatureName)/share/biz-build/biz-dev-env/mservice/lib/biz/" --server-id=$(params.jfrogKey)
+             echo "【上传应用jar依赖完成】"
+          fi
+        else
+          echo "review构建不上传依赖jar"
+        fi
+    - name: upload-artifacts-zip
+      image: 172.17.54.12:1180/devops/jfrog-cli:20250515
+      workingDir: /workspace/$(params.appName)
+      script: |
+        #!/bin/sh
+        set -xe
+        artifactsPath=$(params.uploadPath)
+        if [  "$(params.buildType)" == "build" ]; then
+            echo "当前要上传的jar包路径:cosmic-build-artifacts/${artifactsPath}/$(params.buildNum)/java/"
+            /usr/local/jfrog rt u "/workspace/$(params.appName)/result/zip/*.zip" "cosmic-build-artifacts/${artifactsPath}/$(params.buildNum)/java/" --server-id=$(params.jfrogKey)
+            #echo "开始上传buildInfo.yaml"
+            #echo "lastest_build_num: '$(params.buildNum)'">buildInfo.yaml
+            #/usr/local/jfrog rt u  "buildInfo.yaml" "cosmic-build-artifacts/${artifactsPath}/" --server-id=$(params.jfrogKey)
+        else
+               echo "review构建不上传zip包"
+        fi
+    - name: update-artifacts-info
+      image: 172.17.54.12:1180/tekton/python:383-trace
+      workingDir: /workspace/$(params.appName)
+      script: |
+        #!/bin/sh
+        set -e
+        if [  "$(params.buildType)" == "build" ]; then
+            python3 ../script/tekton/cosmic/common/updateBuildArtifactsInfo.py "$(params.runId)" "$(params.taskId)" $(params.buildNum) "/workspace/$(params.appName)/result/" "$(params.artifactoryUrl)" "$(params.updateArtifactsUrl)"
+        else
+            echo "review构建不上传制品信息"
+        fi
+    - name: upload-trace-server
+      image: 172.17.54.12:1180/tekton/python:383-trace
+      workingDir: /workspace/$(params.appName)
+      script: |
+        #!/bin/sh
+        set -ex
+        if [  "$(params.buildType)" == "build" ]; then
+            jarDirPath="null"
+            jarZipExsit="false"
+            appMD5="null"
+            if [  -d "/workspace/lib/trd/$(params.cloudName)-$(params.appName)/" ]; then
+                 jarDirPath="/workspace/lib/trd/$(params.cloudName)-$(params.appName)/"
+                 jarZipExsit="true"
+                 if [  -f "result/zip/$(params.cloudName)-$(params.appName).zip" ]; then
+                    appMD5=$(md5sum result/zip/$(params.cloudName)-$(params.appName).zip)
+                    appMD5="${appMD5%% *}"
+                 fi
+            fi
+            dmZipExsit="false"
+            dmMD5="null"
+            cloudName=$(params.cloudName)
+            appName=$(params.appName)
+            branchName=$(params.branch)
+            buildNum=$(params.buildNum)
+            scmUrl=$(params.scmUrl)
+            commitId=`cat ../commitId.txt`
+            artifactoryUrl=$(params.artifactoryUrl)
+            triggerName=$(params.triggerName)
+            buildTime="$(params.buildTime)"
+            imageTag=$(params.buildImageVersion)
+            sql_build_version=$(params.sql_build_version)
+            packageJsonExsit="false"
+            package_json_path="null"
+            python3 ../script/tekton/cosmic/common/bizTrdToTraceServer.py $jarDirPath $jarZipExsit $dmZipExsit $cloudName $appName $branchName $buildNum $scmUrl $commitId $artifactoryUrl $triggerName $(params.buildTime)  $imageTag $sql_build_version $appMD5 $dmMD5 $(params.jfrogKey) $(params.buildImageVersion) $(params.dlType) $(params.dependcyFeatureName) $(params.productNum) $packageJsonExsit $package_json_path
+        else
+               echo "review构建不上传追溯系统"
+        fi

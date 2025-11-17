@@ -1,0 +1,57 @@
+apiVersion: tekton.dev/v1beta1
+kind: PipelineRun
+metadata:
+   name: fi-cal-build
+   namespace: tekton-pipelines
+spec:
+  pipelineRef:
+    name: biz-app-build-pipeline
+  podTemplate:
+    nodeSelector:
+      use: build
+  params:
+    - name: buildTime
+      value: "1649212465821"
+    - name: triggerName
+      value: "高伟"
+    - name: artifactoryUrl
+      value: "http://172.17.201.20:31083/artifactory/webapp/#/artifacts/browse/tree/General/cosmic-build-artifacts/develop/fi/cal/202203023164900"
+    - name: buildImageVersion
+      value: "4.0.017"
+    - name: scriptUrl
+      value: "http://gitlab.kingdee.com/cicd/tekton.git"
+    - name: scriptBranch
+      value: master
+    - name: cloudName
+      value: fi
+    - name: appName
+      value: cal
+    - name: sql_build_version
+      value: 1.x
+    - name: branch
+      value: develop
+    - name: scmUrl
+      value: http://gitlab.kingdee.com/fi/cal.git
+    - name: buildNum
+      value: "202203023164900"
+    - name: jfrogKey
+      value: fi
+    - name: dlType
+      value: "develop"
+    - name: dependcyFeatureName
+      value: "patchfi"
+  workspaces:
+    - name: shared-workspace
+      subPath: source
+      persistentVolumeClaim:
+        claimName: cosmic-source-claim
+    - name: dockerconfig
+      secret:
+        secretName: dockerconfig
+    - name: kubeconfig
+      secret:
+        secretName: k8s-kubeconfig
+
+
+
+

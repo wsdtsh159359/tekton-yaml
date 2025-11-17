@@ -1,0 +1,28 @@
+apiVersion: tekton.dev/v1beta1
+kind: Task
+metadata:
+  name: start-pipeline
+  namespace: tekton-pipelines
+spec:
+  description: >-
+    这个Task用于与devops pipeline回调。任务模版负责人：高伟，工号47205
+  params:
+    - name: runId
+    - name: taskId
+    - name: cloudName
+    - name: appName
+    - name: branch
+    - name: buildNum
+    - name: buildImageVersion
+    - name: scriptUrl
+    - name: scriptBranch
+    - name: invokeType
+    - name: updateProcessUrl
+  steps:
+    - name: update-build-process-info
+      image: 172.17.54.12:1180/tekton/python:2022080201
+      script: |
+        #!/bin/sh
+        set -xe
+        scriptCommitId="null"
+        python3 /var/updateBuildProcessInfo.py $(params.runId) $(params.taskId) "2" $(params.buildNum) $(params.buildImageVersion)  $(params.scriptUrl) $(params.scriptBranch) $scriptCommitId $(params.invokeType) $(params.updateProcessUrl)

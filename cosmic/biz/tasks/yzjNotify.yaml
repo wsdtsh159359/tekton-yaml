@@ -1,0 +1,103 @@
+apiVersion: tekton.dev/v1beta1
+kind: Task
+metadata:
+  name: yzj-notify
+  namespace: tekton-pipelines
+spec:
+  description: >-
+    这个Task用于云之家研发助手消息通知构建结果！。任务模版负责人：高伟，工号47205
+  params:
+    - name: runId
+      description: "devops流水线运行ID"
+    - name: taskId
+      description: "devops流水线任务ID"
+    - name: aggregateTasksStatus
+      description: "流水线状态"
+    - name: triggerName
+      description:  "触发人名称"
+    - name: scmUrl
+      description:  "源码库地址"
+    - name: branch
+      description:  "分支名称"
+    - name: artifactoryUrl
+      description: "制品地址"
+      default: "Null"
+    - name: currentDayLogUrl
+      description: "当天日志地址"
+    - name: phone
+      description: "触发人电话号码"
+    - name: cloudName
+      description: "触发人电话号码"
+    - name: appName
+      description: "云名称"
+    - name: buildNum
+      description: "应用名称"
+    - name: codeSourceUrl
+      description: "代码源码包地址"
+    - name: unittestSourceUrl
+      description: "单元测试源码包地址"
+    - name: updateResultUrl
+    - name: package
+  steps:
+  - name: send-msg
+    image: 172.17.54.12:1180/tekton/yzj-notify
+    script: |
+            #!/bin/sh
+            set -xe
+            # --- 网络就绪检查函数（检测指定IP和端口，5分钟超时）---
+            wait_for_network() {
+                target_ip="172.17.201.20"  # 目标IP
+                target_port="30005"        # 目标端口
+                timeout=300                # 最大等待300秒（5分钟）
+                interval=5                 # 每5秒检查一次
+                i=0
+                echo "Waiting for network to be ready (checking $target_ip:$target_port)..."
+                echo "Timeout: $timeout seconds $(($timeout/60)) minutes"
+              
+                while [ $i -lt $timeout ]; do
+                  # 使用 nc (netcat) 检查端口连通性（2秒超时）
+                  if nc -zv -w 2 "$target_ip" "$target_port" 2>/dev/null; then
+                      echo "Network is ready! $target_ip:$target_port is reachable. (Elapsed: ${i}s)"
+                  return 0
+                fi
+              
+                echo "Network not ready, retrying in $interval seconds... (Elapsed: ${i}s / ${timeout}s)"
+                sleep $interval
+                i=$((i + interval))
+                done
+                echo "❌ERROR:构建容器5分钟内无法链接$target_ip:$target_port"
+                return 1
+            }
+            # --- 主逻辑 ---
+            # 1. 等待网络就绪（最多5分钟）
+            if ! wait_for_network; then
+            echo "❌构建服务网络端口30005存活检查失败，异常退出"
+            exit 1
+            fi
+            failTaskName="null"
+            failType=0
+            reason="null"
+            if [ $(params.aggregateTasksStatus) == "Failed" ]
+            then
+                state="4"
+                reason="拉取gitlab源码仓库失败"
+                failTaskName="fetch-code"
+                failType=3
+                if [ $(params.package) == "Failed" ]
+                then
+                    failTaskName="package"
+                    failType=1
+                    reason="代码编译失败"
+                fi
+            elif [ $(params.aggregateTasksStatus) == "Succeeded" ]
+            then
+                 state="3"
+                 echo "查看当前目录："
+            else
+                 state="5"
+            fi
+            # TODO
+            commitDate="null"
+            email="null"
+            authorName="null"
+            python3 /var/updateBuildResultInfo.py "$(params.runId)" "$(params.taskId)" $state "$(params.triggerName)" "$(params.scmUrl)" "$(params.branch)"  "$(params.currentDayLogUrl)" "$(params.phone)"  "$(params.artifactoryUrl)" $(params.codeSourceUrl) $(params.unittestSourceUrl)  $commitDate $email $authorName $failTaskName $failType $reason $(params.updateResultUrl)

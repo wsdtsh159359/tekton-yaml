@@ -1,0 +1,17 @@
+apiVersion: tekton.dev/v1beta1
+kind: TaskRun
+metadata:
+  name: dependency-check-run
+  namespace: dependcy-check
+spec:
+  workspaces:
+    - name: dependency-check-mount
+      persistentVolumeClaim:
+        claimName: dependency-check-client-claim
+  params:
+    - name: reportNumber
+      value: "AAAA"
+    - name: artifact
+      value: "accessors-smart-1.2.jar,activemq-all-5.1.0.jar,aggs-matrix-stats-client-6.8.5.jar,akka-actor_2.12-2.5.21.jar,akka-protobuf_2.12-2.5.21.jar,akka-slf4j_2.12-2.5.21.jar,akka-stream_2.12-2.5.21.jar,alipay-sdk-java.jar,alipay-sdk-java-4.11.33.ALL.jar,aliyun-java-sdk-core-4.4.6.jar,aliyun-java-sdk-rds-2.3.10.jar,amqp-client-5.0.0.jar"
+  taskRef:
+    name: dependcy-check

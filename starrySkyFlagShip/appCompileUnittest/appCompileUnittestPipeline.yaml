@@ -1,0 +1,79 @@
+apiVersion: tekton.dev/v1beta1
+kind: Pipeline
+metadata:
+  namespace: tekton-pipelines
+  name: starry-sky-flagship-app-compile-unittest-pipeline
+spec:
+  workspaces:
+    - name: dockerconfig
+    - name: kubeconfig
+  params:
+    - name: runId
+      description: "devops流水线运行ID"
+    - name: taskId
+      description: "devops流水线任务ID"
+    - name: uploadPath
+      description: "上传路径"
+    - name: reportUrl
+      description: "报告地址"
+    - name: buildImageVersion
+      description:  "构建镜像版本"
+    - name: scriptUrl
+      description:  "脚本库地址"
+    - name: scriptBranch
+      description:  "使用的脚本分支"
+    - name: cloudName
+      description:  "云名称"
+    - name: appName
+      description:  "应用名称"
+    - name: branch
+      description:  "分支名称"
+    - name: scmUrl
+      description:  "源码库地址"
+    - name: jfrogKey
+      description:  "制品库标识"
+    - name: dlType
+      description:  "下载依赖类型develop/hotfix"
+    - name: dependcyFeatureName
+      description:  "下载依赖feature名称:devxk/patchxk/feature_sit....."
+    - name: productNum
+      description:  "产品编码"
+  tasks:
+    - name: compile
+      taskRef:
+        name: starry-sky-flagship-app-compile-uniitest
+      params:
+        - name: runId
+          value: $(params.runId)
+        - name: taskId
+          value: $(params.taskId)
+        - name: uploadPath
+          value: $(params.uploadPath)
+        - name: reportUrl
+          value: $(params.reportUrl)
+        - name: buildImageVersion
+          value: $(params.buildImageVersion)
+        - name: scriptUrl
+          value: $(params.scriptUrl)
+        - name: scriptBranch
+          value: $(params.scriptBranch)
+        - name: cloudName
+          value: $(params.cloudName)
+        - name: appName
+          value: $(params.appName)
+        - name: branch
+          value: $(params.branch)
+        - name: scmUrl
+          value: $(params.scmUrl)
+        - name: jfrogKey
+          value: $(params.jfrogKey)
+        - name: dlType
+          value: $(params.dlType)
+        - name: dependcyFeatureName
+          value: $(params.dependcyFeatureName)
+        - name: productNum
+          value: $(params.productNum)
+
+
+
+

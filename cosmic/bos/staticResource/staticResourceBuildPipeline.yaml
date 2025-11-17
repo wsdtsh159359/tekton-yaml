@@ -1,0 +1,125 @@
+apiVersion: tekton.dev/v1beta1
+kind: Pipeline
+metadata:
+  namespace: tekton-pipelines
+  name: cosmic-static-resource-pipeline
+spec:
+  description: >-
+    这个pipeline用于静态资源构建。任务模版负责人：高伟，工号47205
+  workspaces:
+    - name: dockerconfig
+    - name: kubeconfig
+  params:
+    - name: runId
+      description: "devops流水线运行ID"
+    - name: taskId
+      description: "devops流水线任务ID"
+    - name: branch
+      description:  "分支名称"
+    - name: jfrogKey
+    - name: codeSourceUrl
+      default: "null"
+    - name: unittestSourceUrl
+      default: "null"
+    - name: updateResultUrl
+    - name: triggerName
+    - name: scmUrl
+      default: "null"
+    - name: artifactoryUrl
+      default: "null"
+    - name: uploadPath
+    - name: updateArtifactsUrl
+    - name: currentDayLogUrl
+      default: "null"
+    - name: phone
+      default: "17299999999"
+    - name: cloudName
+      default: "webapp"
+    - name: appName
+      default: "public"
+    - name: buildNum
+    - name: updateProcessUrl
+    - name: productNum
+      description: "产品编码"
+    - name: buildTime
+      description: "构建开始时间"
+    - name: scriptUrl
+      description: "脚本库地址"
+    - name: scriptBranch
+      description: "使用的脚本分支"
+  tasks:
+    - name: package
+      taskRef:
+        name: cosmic-static-resource-build-task
+      params:
+        - name: runId
+          value: $(params.runId)
+        - name: taskId
+          value: $(params.taskId)
+        - name: branch
+          value: $(params.branch)
+        - name: jfrogKey
+          value: $(params.jfrogKey)
+        - name: artifactoryUrl
+          value: $(params.artifactoryUrl)
+        - name: uploadPath
+          value: $(params.uploadPath)
+        - name: updateArtifactsUrl
+          value: $(params.updateArtifactsUrl)
+        - name: buildNum
+          value: $(params.buildNum)
+        - name: updateProcessUrl
+          value: $(params.updateProcessUrl)
+        - name: scmUrl
+          value: $(params.scmUrl)
+        - name: appName
+          value: $(params.appName)
+        - name: productNum
+          value: $(params.productNum)
+        - name: triggerName
+          value: $(params.triggerName)
+        - name: buildTime
+          value: $(params.buildTime)
+        - name: scriptUrl
+          value: $(params.scriptUrl)
+        - name: scriptBranch
+          value: $(params.scriptBranch)
+  finally:
+    - name: notify
+      taskRef:
+        name: yzj-notify
+      params:
+        - name: runId
+          value: $(params.runId)
+        - name: taskId
+          value: $(params.taskId)
+        - name: aggregateTasksStatus
+          value: "$(tasks.status)"
+        - name: package
+          value: $(tasks.package.status)
+        - name: triggerName
+          value: $(params.triggerName)
+        - name: scmUrl
+          value: $(params.scmUrl)
+        - name: branch
+          value: $(params.branch)
+        - name: artifactoryUrl
+          value: $(params.artifactoryUrl)
+        - name: currentDayLogUrl
+          value: $(params.currentDayLogUrl)
+        - name: phone
+          value: $(params.phone)
+        - name: cloudName
+          value: $(params.cloudName)
+        - name: appName
+          value: $(params.appName)
+        - name: buildNum
+          value: $(params.buildNum)
+        - name: codeSourceUrl
+          value: $(params.codeSourceUrl)
+        - name: unittestSourceUrl
+          value: $(params.unittestSourceUrl)
+        - name: updateResultUrl
+          value: $(params.updateResultUrl)
+
+

@@ -1,0 +1,147 @@
+apiVersion: tekton.dev/v1beta1
+kind: Pipeline
+metadata:
+  namespace: tekton-pipelines
+  name: jdy-front-build-pipeline
+spec:
+  description: >-
+    这个pipeline用于精斗云前端应用构建。任务模版负责人
+  workspaces:
+    - name: xc-dockerconfig
+    - name: kubeconfig
+#    - name: shared-workspace
+  params:
+    - name: "runId"
+    - name: "taskId"
+    - name: "productNum"
+    - name: "updateArtifactsUrl"
+    - name: "updateProcessUrl"
+    - name: "updateResultUrl"
+    - name: "codeSourceUrl"
+    - name: "unittestSourceUrl"
+#    - name: "buildImageVersion"
+    - name: "scriptUrl"
+    - name: "scriptBranch"
+    - name: "cloudName"
+    - name: "appName"
+    - name: "branch"
+    - name: "runType"
+    - name: "scmUrl"
+    - name: "buildTime"
+    - name: "buildNum"
+    - name: "isStartCspScan"
+    - name: "triggerName"
+      default: "pipeline"
+    - name: "currentDayLogUrl"
+      default: "Null"
+    - name: "phone"
+      default: "17299999999"
+    - name: "artifactoryUrl"
+      default: "Null"
+    - name: "moduleName"
+      default: ""
+    - name: "tagName"
+      default: ""
+    - name: "imageTagName"
+      default: ""
+    - name: "jfrogKey"
+      description: "制品库标识"
+    - name: "uploadPath"
+      description: "上传路径"
+    - name: "buildScriptPath"
+      description: "编译脚本路径"
+  tasks:
+    - name: package
+#      workspaces:
+#        - name: source
+#          workspace: shared-workspace
+      taskRef:
+        name: jdy-front-build-task
+      params:
+        - name: runId
+          value: $(params.runId)
+        - name: taskId
+          value: $(params.taskId)
+        - name: "productNum"
+          value: $(params.productNum)
+        - name: "updateArtifactsUrl"
+          value: $(params.updateArtifactsUrl)
+        - name: "updateProcessUrl"
+          value: $(params.updateProcessUrl)
+        - name: "updateResultUrl"
+          value: $(params.updateResultUrl)
+        - name: "codeSourceUrl"
+          value: $(params.codeSourceUrl)
+        - name: "unittestSourceUrl"
+          value: $(params.unittestSourceUrl)
+#        - name: "buildImageVersion"
+#          value: $(params.buildImageVersion)
+        - name: "scriptUrl"
+          value: $(params.scriptUrl)
+        - name: "scriptBranch"
+          value: $(params.scriptBranch)
+        - name: "cloudName"
+          value: $(params.cloudName)
+        - name: "appName"
+          value: $(params.appName)
+        - name: "branch"
+          value: $(params.branch)
+        - name: "runType"
+          value: $(params.runType)
+        - name: "scmUrl"
+          value: $(params.scmUrl)
+        - name: "buildNum"
+          value: $(params.buildNum)
+        - name: "buildTime"
+          value: $(params.buildTime)
+        - name: "isStartCspScan"
+          value: $(params.isStartCspScan)
+        - name: "moduleName"
+          value: $(params.moduleName)
+        - name: "tagName"
+          value: $(params.tagName)
+        - name: artifactoryUrl
+          value: $(params.artifactoryUrl)
+        - name: jfrogKey
+          value: $(params.jfrogKey)
+        - name: uploadPath
+          value: $(params.uploadPath)
+        - name: buildScriptPath
+          value: $(params.buildScriptPath)
+  finally:
+    - name: notify
+      taskRef:
+        name: yzj-notify
+      params:
+        - name: runId
+          value: $(params.runId)
+        - name: taskId
+          value: $(params.taskId)
+        - name: aggregateTasksStatus
+          value: "$(tasks.status)"
+        - name: package
+          value: $(tasks.package.status)
+        - name: triggerName
+          value: $(params.triggerName)
+        - name: scmUrl
+          value: $(params.scmUrl)
+        - name: branch
+          value: $(params.branch)
+        - name: artifactoryUrl
+          value: $(params.artifactoryUrl)
+        - name: currentDayLogUrl
+          value: $(params.currentDayLogUrl)
+        - name: phone
+          value: $(params.phone)
+        - name: cloudName
+          value: $(params.cloudName)
+        - name: appName
+          value: $(params.appName)
+        - name: buildNum
+          value: $(params.buildNum)
+        - name: codeSourceUrl
+          value: $(params.codeSourceUrl)
+        - name: unittestSourceUrl
+          value: $(params.unittestSourceUrl)
+        - name: updateResultUrl
+          value: $(params.updateResultUrl)

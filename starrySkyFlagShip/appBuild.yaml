@@ -1,0 +1,161 @@
+apiVersion: tekton.dev/v1beta1
+kind: Task
+metadata:
+  name: starry-sky-flagship-app-build
+  namespace: tekton-pipelines
+spec:
+  description: >-
+    这个Task用于星空旗舰应用构建，包括java代码、元数据。任务模版负责人：高伟，工号47205
+  results:
+    - name: commitDate
+      description: 提交时间
+    - name: email
+      description: 提交邮箱
+    - name: authorName
+      description: 提交人名称
+  params:
+    - name: runId
+      description: "devops流水线运行ID"
+    - name: taskId
+      description: "devops流水线任务ID"
+    - name: invokeType
+    - name: packageType
+      description: "打包类型:all/app/dm"
+    - name: includeUnittest
+      description: "是否需要单元测试打包"
+    - name: includeDemo
+      description: "是否需要Demo打"
+    - name: webappScope
+      default: "false"
+      description: "webapp打包参数"
+    - name: buildTime
+      description: "构建开始时间yyyy-MM-ss HH:mm:ss"
+    - name: triggerName
+      description: "触发人名称"
+    - name: uploadPath
+      description: "上传路径"
+    - name: artifactoryUrl
+      description: "制品地址"
+    - name: buildImageVersion
+      description:  "构建版本号"
+    - name: scriptUrl
+      description:  "脚本库地址"
+    - name: scriptBranch
+      description:  "使用的脚本分支"
+    - name: cloudName
+      description:  "云名称"
+    - name: appName
+      description:  "应用名称"
+    - name: sql_build_version
+      description:  "sql版本"
+    - name: branch
+      description:  "分支名称"
+    - name: scmUrl
+      description:  "源码库地址"
+    - name: buildNum
+      description:  "构建编号"
+    - name: jfrogKey
+      description:  "制品库标识"
+    - name: dlType
+      description:  "下载依赖类型develop/hotfix"
+    - name: dependcyFeatureName
+      description:  "下载依赖feature名称:devxk/patchxk/feature_sit....."
+    - name: updateProcessUrl
+      description:  "构建服务接口地址，告诉构建服务tekton已经启动"
+    - name: updateArtifactsUrl
+      description:  "构建服务接口地址，更新构建服务制品zip信息"
+    - name: buildType
+      description:  "构建类型build/review"
+  steps:
+    - name: clone
+      image: 172.17.54.12:1180/tekton/git-init:1.5
+      workingDir: /workspace/$(params.appName)
+      command: ["/tmp/run.sh"]
+      args:
+        - "/workspace/$(params.appName)"
+        - "$(params.scmUrl)"
+        - "$(params.branch)"
+      #    - name: pull-script
+      #      image: 172.17.54.12:1180/open-source/alpine/git:1.1
+      #      workingDir: /workspace
+      #      command: ["/tmp/run.sh"]
+      #      args:
+      #        - "/workspace"
+      #        - "$(params.scriptUrl)"
+      #        - "$(params.scriptBranch)"
+    - name: update-build-process-info
+      image: 172.17.54.12:1180/tekton/python:20220926.02
+      workingDir: /workspace
+      command: ["/tmp/run.sh"]
+      args:
+        - "$(params.runId)"
+        - "$(params.taskId)"
+        - "$(params.buildNum)"
+        - "$(params.buildImageVersion)"
+        - "$(params.scriptUrl)"
+        - "$(params.scriptBranch)"
+        - "$(params.invokeType)"
+        - "$(params.updateProcessUrl)"
+    - name: pull-dependcy-jar
+      image: 172.17.54.12:1180/devops/jfrog-cli:xk03
+      workingDir: /workspace/$(params.appName)
+      command: ["/tmp/run.sh"]
+      args:
+        - "/workspace/$(params.appName)"
+        - "$(params.dlType)"
+        - "$(params.dependcyFeatureName)"
+        - "$(params.jfrogKey)"
+    - name: app-build
+      image: 172.17.54.12:1180/devops/build:5.0.006.xkqj.2
+      workingDir: /workspace/$(params.appName)
+      command: ["/tmp/run.sh"]
+      args:
+        - "/workspace/$(params.appName)"
+        - "$(params.triggerName)"
+        - "$(params.packageType)"
+        - "$(params.cloudName)"
+        - "$(params.appName)"
+        - "$(params.branch)"
+        - "$(params.sql_build_version)"
+        - "$(params.buildImageVersion)"
+        - "$(params.buildNum)"
+        - "$(params.scmUrl)"
+        - "$(params.includeUnittest)"
+        - "$(params.includeDemo)"
+        - "$(params.webappScope)"
+    - name: upload-jar-dependcy
+      image: 172.17.54.12:1180/devops/jfrog-cli:xk.upload.01
+      workingDir: /workspace/$(params.appName)
+      command: ["/tmp/uploadJar.sh"]
+      args:
+        - "/workspace/$(params.appName)"
+        - "$(params.buildType)"
+        - "$(params.cloudName)"
+        - "$(params.appName)"
+        - "$(params.dependcyFeatureName)"
+        - "$(params.jfrogKey)"
+    - name: upload-artifacts-zip
+      image: 172.17.54.12:1180/devops/jfrog-cli:xk.upload.01
+      workingDir: /workspace/$(params.appName)
+      command: ["/tmp/uploadZip.sh"]
+      args:
+        - "/workspace/$(params.appName)"
+        - "$(params.uploadPath)"
+        - "$(params.buildType)"
+        - "$(params.packageType)"
+        - "$(params.buildNum)"
+        - "$(params.jfrogKey)"
+        - "$(params.cloudName)"
+    - name: update-artifacts-info
+      image: 172.17.54.12:1180/tekton/python:20220926.02
+      workingDir: /workspace/$(params.appName)
+      command: ["python3"]
+      args:
+        - "/tmp/updateBuildArtifactsInfo.py"
+        - "/workspace/$(params.appName)"
+        - "$(params.runId)"
+        - "$(params.taskId)"
+        - "$(params.buildNum)"
+        - "/workspace/$(params.appName)/zip"
+        - "$(params.artifactoryUrl)"
+        - "$(params.updateArtifactsUrl)"

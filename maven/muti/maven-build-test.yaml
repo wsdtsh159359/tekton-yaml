@@ -1,0 +1,58 @@
+apiVersion: tekton.dev/v1beta1
+kind: Task
+metadata:
+  name: maven-build-test
+  namespace: tekton-pipelines
+  labels:
+    app.kubernetes.io/version: "0.1"
+  annotations:
+    tekton.dev/pipelines.minVersion: "0.12.1"
+    tekton.dev/tags: build-tool
+    tekton.dev/displayName: "maven-build"
+spec:
+  description: >-
+    This Task is maven task to build java projects.
+  params:
+  - name: moduleName
+    type: string
+  - name: url
+  workspaces:
+    - name: maven
+      optional: true
+      mountPath: /usr/local/repository
+  steps:
+    - name: clone
+      image: 172.17.54.12:1180/tekton/git-init:v0.26.0
+      workingDir: /workspace
+      script: |
+        #!/bin/sh
+        echo "172.17.201.39  gitlab.kingdee.com">>/etc/hosts
+        git config --global --unset http.proxy
+        set -eu -o pipefail
+        CHECKOUT_DIR="./"
+        /ko-app/git-init \
+              -url "http://gitlab.kingdee.com/cicd/build-service.git" \
+              -revision "master" \
+              -path "$CHECKOUT_DIR" \
+              -sslVerify="false"
+    - name: build
+      image: 172.17.54.12:1180/kingdee/maven:3.8.3
+      workingDir: /workspace
+      script: |
+        #!/usr/bin/env bash
+        echo "开始执行构建"
+        cd $(params.moduleName)&&mvn -B clean install -Dmaven.test.skip=true
+    - name: sonar-scanner
+      image: 172.17.54.12:1180/kingdee/sonarscanner:20220222
+      workingDir: /workspace
+      script: |
+        #!/usr/bin/env bash
+        echo "开始sonar代码扫描"
+        cd $(params.moduleName)&&ls -a&&sonar-scanner \
+        -Dsonar.host.url=http://172.17.201.20:31781 \
+        -Dsonar.login=5421a8f4bdd9987259febc5f26c7f8c515d96db7 \
+        -Dsonar.projectKey=\$(params.moduleName) \
+        -Dsonar.projectName=\$(params.moduleName) \
+        -Dsonar.sources=src/main \
+        -Dsonar.sourceEncoding=UTF-8 \
+        -Dsonar.java.binaries=target/classes     

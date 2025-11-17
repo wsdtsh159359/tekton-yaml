@@ -1,0 +1,205 @@
+apiVersion: tekton.dev/v1beta1
+kind: Task
+metadata:
+  name: cosmic-front-build-task
+  namespace: tekton-pipelines
+spec:
+  description: >-
+    这个Task用于苍穹前端应用构建。任务模版负责人：高伟，工号47205
+  params:
+    - name: runId
+      description: "devops流水线运行ID"
+    - name: taskId
+      description: "devops流水线任务ID"
+    - name: scmUrl
+      description: "源码库地址"
+    - name: branch
+      description:  "分支名称"
+    - name: jfrogKey
+      description:  "上传制品库标识"
+    - name: artifactoryUrl
+      description:  "制品地址"
+    - name: updateArtifactsUrl
+      description:  "更新制品信息API接口地址"
+    - name: buildNum
+      description:  "构建编号"
+    - name: updateProcessUrl
+      description:  "更新构建服务接口API地址"
+    - name: uploadPath
+      description:  "上传制品库路径"
+  steps:
+  - name: clone
+    image: 172.17.54.12:1180/tekton/git-init:v0.26.0
+    workingDir: /workspace/bos-dev-platform
+    script: |
+        #!/bin/sh
+        echo "172.17.201.39  gitlab.kingdee.com">>/etc/hosts
+        git config --global --unset http.proxy
+        set -eu -o pipefail
+        CHECKOUT_DIR="./"
+        /ko-app/git-init \
+              -url "$(params.scmUrl)" \
+              -revision "$(params.branch)" \
+              -path "$CHECKOUT_DIR" \
+              -sslVerify="false"
+        commitId=`git rev-parse HEAD`
+        email=`git log --pretty=format:"%ce" -n1`
+        echo "${commitId}">../commitId.txt
+        echo "${email}">../email.txt
+  - name: update-build-process-info
+    image: 172.17.54.12:1180/tekton/python:20220926.02
+    workingDir: /workspace
+    command: [ "/tmp/run.sh" ]
+    args:
+        - "$(params.runId)"
+        - "$(params.taskId)"
+        - "$(params.buildNum)"
+        - "20230109"
+        - "null"
+        - "null"
+        - "devopsPipeline"
+        - "$(params.updateProcessUrl)"
+        - "/workspace"
+  - name: pull-script
+    image: 172.17.54.12:1180/open-source/alpine/git:v2.24.3
+    workingDir: /workspace
+    script: |
+      #!/usr/bin/env ash
+      set -xe
+      ls -a
+      mkdir - p script
+      cd ./script&&git clone http://gitlab.kingdee.com/cicd/tekton.git -b release
+      scriptCommitId=`cd ./tekton&&git rev-parse HEAD`
+      echo "${scriptCommitId}">../scriptCommitId.txt
+  - name: csp-scan
+    image: 172.17.54.12:1180/tekton/python:383-trace
+    workingDir: /workspace
+    script: |
+      #!/bin/sh
+      set -e
+      commitId=`cat commitId.txt`
+      email=`cat email.txt`
+       if [ "$(params.branch)" == "release" ];then
+            canCiStart="true"
+            python3 ./script/tekton/cosmic/common/cspScan.py bos-dev-platform "true" "20230109" $commitId "baseline" $(params.buildNum) "develop" "null" $(params.branch) "P000398" $email
+      else
+            echo "非基线发布分支不开启fortify及dependcy check扫描！"
+      fi
+  - name: app-build
+    image: 172.17.54.12:1180/devops/jenkins-bos-client:20230109
+    workingDir: /workspace
+    script: |
+        #!/bin/bash
+        #set -xe
+        #echo "172.17.201.39  gitlab.kingdee.com">>/etc/hosts
+        #echo "******************"
+        #git clone --depth=1 http://gao_wei:Gaoyufei%26160805@172.17.55.82/nexterp/bos-dev-platform.git --branch $(params.branch) --single-branch
+        #echo "******************"
+        #echo "******************"
+        #ls -a
+        echo "开始public编译"
+        commitId=`cd /workspace/bos-dev-platform&&git rev-parse HEAD`
+        echo "生成package.properties"
+        current_time=`date '+%Y%m%d%H%M%S'`
+        echo GenerateNum=$(params.buildNum) >> /workspace/bos-dev-platform/package.properties
+        echo CommitId=${commitId} >> /workspace/bos-dev-platform/package.properties
+        echo BranchName=$(params.branch) >> /workspace/bos-dev-platform/package.properties
+        echo ProjectName=bos-dev-platform >> /workspace/bos-dev-platform/package.properties
+        echo ZipName=webapp-public.zip >> /workspace/bos-dev-platform/package.properties
+        current_time_ge=`date '+%Y-%m-%d %H-%M-%S'`
+        echo GenerateTime=$current_time_ge >> /workspace/bos-dev-platform/package.properties
+        cd /workspace/bos-dev-platform&&unzip -q node_modules.zip&&chmod 777 -R node_modules&&yarn lerna:build
+        echo "******************"
+        echo "查看编译后的文件夹："
+        ls /workspace/bos-dev-platform
+        echo "查看编译后的ncp文件夹"
+        ls /workspace/bos-dev-platform/ncp||true
+        rm -rf /workspace/bos-dev-platform/README.md||true
+        echo "开始打包webapp-public"
+        mkdir -p /workspace/webapp-public
+        cd ../
+        cp  -f bos-dev-platform/package.properties webapp-public/
+        mv  bos-dev-platform/packages/bos-platform/subapp.html webapp-public/
+        mv  bos-dev-platform/packages/bos-platform/subappdebug.html webapp-public/
+        mv  bos-dev-platform/packages/kd-login/login webapp-public/
+        mv  bos-dev-platform/public webapp-public/
+        mv  bos-dev-platform/packages/nocode-platform/nocode.html webapp-public/||true
+        mv  bos-dev-platform/packages/nocode-platform/nocodedebug.html webapp-public/||true
+        mv  bos-dev-platform/ncp webapp-public/||true
+        cd webapp-public&&zip -Dqr webapp-public.zip ./
+        mv webapp-public.zip ../
+        # cd ../
+        # echo "开始打包webapp-nocode"
+        # mkdir -p /workspace/webapp-nocode
+        # cp  -f bos-dev-platform/package.properties webapp-nocode/
+        # mv  bos-dev-platform/packages/nocode-platform/nocode.html webapp-nocode/||true
+        # mv  bos-dev-platform/packages/nocode-platform/nocodedebug.html webapp-nocode/||true
+        # mv  bos-dev-platform/ncp webapp-nocode/||true
+        # cd webapp-nocode&&zip -Dqr webapp-nocode.zip ./
+        # mv webapp-nocode.zip ../
+        echo "打包完成"
+        echo "******************"
+  - name: upload-artifacts-zip
+    image: 172.17.54.12:1180/devops/jfrog-cli:202510201739
+    workingDir: /workspace
+    script: |
+        #!/bin/sh
+        set -xe 
+        echo "******************"
+        echo "开始上传webapp-public.zip"
+        JFROG_CLI_LOG_LEVEL=ERROR /usr/local/jfrog rt u './webapp-public.zip'  cosmic-build-artifacts/$(params.uploadPath)/   --server-id=$(params.jfrogKey)  --flat=false  --quiet
+        echo "上传传制品库完成"
+  - name: update-artifacts-info
+    image: 172.17.54.12:1180/tekton/python:383-trace
+    workingDir: /workspace
+    script: |
+        #!/usr/bin/env python3
+        from __future__ import unicode_literals
+        import json
+        import sys
+        import requests
+        
+        class BuildArtifactsInfo:
+          artifactList = []
+          def __init__(self, artifactList):
+            self.artifactList = artifactList
+        
+        
+        class BuildArtifacts:
+          name = ""
+          url = ""
+          type = ""
+          size = 0.00
+        
+          def __init__(self, name, url, type, size):
+            self.name = name
+            self.url = url
+            self.type = type
+            self.size = size
+        
+        artifactList = []
+        artifact = BuildArtifacts("webapp-public.zip", "$(params.artifactoryUrl)/webapp-public.zip", "web", 0.00)
+        artifactList.append(artifact)
+        artifactsInfo = BuildArtifactsInfo(artifactList)
+        sonStr = json.dumps(artifactsInfo, default=lambda obj: obj.__dict__, sort_keys=True, indent=4, ensure_ascii=False)
+        print("当前请求体内容:")
+        print(sonStr)
+        jsonLoad = json.loads(sonStr)
+        targetUrl = "$(params.updateArtifactsUrl)"+"$(params.runId)"+"/"+"$(params.taskId)"
+        response = requests.post(url=targetUrl, json=jsonLoad)
+        print(response)
+  - name: upload-trace-server
+    image: 172.17.54.12:1180/tekton/upload-trace-server:static3
+    workingDir: /workspace/bos-dev-platform
+    command: [ "/tmp/run.sh" ]
+    args:
+      - "webapp"
+      - "public"
+      - "$(params.branch)"
+      - "$(params.buildNum)"
+      - "$(params.scmUrl)"
+      - "$(params.artifactoryUrl)"
+      - "CICD"
+      - "P000398"
+      - "null"
+      - "false"

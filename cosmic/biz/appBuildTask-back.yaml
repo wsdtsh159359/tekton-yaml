@@ -1,0 +1,153 @@
+apiVersion: tekton.dev/v1beta1
+kind: Task
+metadata:
+  name: biz-app-build
+  namespace: tekton-pipelines
+spec:
+  params:
+    - name: repo
+      description:  "工作空间路径"
+    - name: buildVersion
+      description:  "构建编号"
+    - name: scriptUrl
+      description:  "脚本库地址"
+    - name: scriptBranch
+      description:  "使用的脚本分支"
+    - name: cloudName
+      description:  "云名称"
+    - name: appName
+      description:  "应用名称"
+    - name: sql_build_version
+      description:  "sql版本"
+    - name: branch
+      description:  "分支名称"
+    - name: scmUrl
+      description:  "源码库地址"
+    - name: buildNum
+      description:  "构建编号"
+    - name: jfrogKey
+      description:  "制品库标识"
+    - name: dlType
+      description:  "下载依赖类型develop/hotfix"
+    - name: dependcyFeatureName
+      description:  "下载依赖feature名称:devfi/patchfi/feature_sit....."
+  resources:
+    inputs:
+    - name: repo
+      type: git
+  steps:
+  - name: pull-script
+    image: 172.17.54.12:1180/open-source/alpine/git:v2.24.3
+    workingDir: $(params.repo)/script
+    timeout: 60s
+    resources:
+      requests:
+        memory: 1Gi
+        cpu: 200m
+      limits:
+        memory: 1Gi
+        cpu: 200m
+    script: |
+      #!/usr/bin/env ash
+      set -xe
+      git clone $(params.scriptUrl) -b $(params.scriptBranch)
+      ls -a
+  - name: pull-dependcy-jar
+    image: 172.17.54.12:1180/devops/jfrog-cli:20241220
+    workingDir: $(params.repo)/repository
+    timeout: 300s
+    resources:
+      requests:
+        memory: 2Gi
+        cpu: 500m
+      limits:
+        memory: 2Gi
+        cpu: 500m
+    script: |
+      #!/bin/sh
+      set -xe
+      echo "查看当前目录："
+      ls -a
+      # 读取package.json文件，下载应用依赖
+      if [ ! -f "$(params.repo)/code/package.json" ]; then
+           echo "当前应用构建不需要下载依赖jar"
+      else
+           echo "开始下载依赖jar"
+           spec=`python2 $(params.repo)/script/tekton/cosmic/biz/getDownLoadSpec.py $(params.repo)/code/package.json "$(params.dlType)" "$(params.dependcyFeatureName)" "$(params.repo)/repository"`
+           echo "当前要下载的spec："
+           echo $spec
+           # 下载依赖jar到本地
+           /usr/local/jfrog rt dl  --server-id=$(params.jfrogKey) --spec="$(params.repo)/repository/downSpec.json"
+          cd
+      fi
+  - name: app-build
+    image: 172.17.54.12:1180/devops/build:$(params.buildVersion)
+    workingDir: $(params.repo)
+    timeout: 1200s
+    resources:
+      requests:
+        memory: 4Gi
+        cpu: 1000m
+      limits:
+        memory: 4Gi
+        cpu: 1000m
+    script: |
+        #!/usr/bin/env bash
+        set -xe
+        echo "开始更新本地jar依赖库"
+        if [  -d "$(params.repo)/repository/biz" ]; then
+           cp -rf $(params.repo)/repository/biz/*.jar /home/jenkins/biz/||true
+        fi
+        if [  -d "$(params.repo)/repository/bos" ]; then
+           cp -rf $(params.repo)/repository/bos/*.jar /home/jenkins/bos/||true
+        fi
+        if [  -d "$(params.repo)/repository/trd" ]; then
+           cp -rf $(params.repo)/repository/trd/*.jar /home/jenkins/trd/||true
+        fi
+        echo "开始编译"
+        chmod +x ./script/tekton/cosmic/biz/appBuild.sh
+        commitId=`git rev-parse --short HEAD`
+        echo "当前短commitId:$commitId"
+        latestCommiter=`git log --pretty=format:"%ae" -n1`
+        echo "最新代码提交人:$latestCommiter"
+        ./script/tekton/cosmic/biz/appBuild.sh $(params.cloudName)-$(params.appName) $(params.repo) true $(params.repo)/script/tekton/cosmic/bos-upgrade-1.0.jar $(params.repo)/datamodel/$(params.cloudName) $(params.branch) $(params.sql_build_version) 172.17.54.12:1180/devops/build:$(params.buildVersion) $(params.buildNum) $commitId $(params.cloudName) $(params.appName) $(params.scmUrl) $latestCommiter
+        echo "查看打包应用制品："
+        cd zip&&ls -a
+  - name: unittest-build
+    image: 172.17.54.12:1180/devops/build:$(params.buildVersion)
+    workingDir: $(params.repo)
+    timeout: 1200s
+    resources:
+      requests:
+        memory: 2Gi
+        cpu: 500m
+      limits:
+        memory: 2Gi
+        cpu: 500m
+    script: |
+        #!/usr/bin/env bash
+        set -xe
+        # 开始更新单元测试依赖jar
+        if [  -d "$(params.repo)/repository/unittest" ]; then
+           cp -rf $(params.repo)/repository/unittest/*.jar /home/jenkins/unittest/||true
+        fi
+        chmod +x ./script/tekton/cosmic/biz/unittestBuild.sh
+        testModuleName=biz-$(params.cloudName)-$(params.appName)-unittest
+        ./script/tekton/cosmic/biz/unittestBuild.sh $(params.cloudName)-$(params.appName) $testModuleName $(params.repo) true $(params.repo)/script/tekton/cosmic/bos-upgrade-1.0.jar $(params.repo)/unittest/datamodel $(params.sql_build_version) $(params.cloudName)
+        echo "查看打包单元测试制品："
+        cd zip&&ls -a
+#  - name: upload-jar-dependcy
+#      image: 172.17.54.12:1180/devops/jfrog-cli:20241220
+#      workingDir: $(params.repo)
+#      resources:
+#        requests:
+#          memory: 1Gi
+#          cpu: 200m
+#        limits:
+#          memory: 1Gi
+#          cpu: 20m
+#      script: |
+#             #!/usr/bin/env bash
+#             set -xe
+#             echo "开始上传jar依赖"
+#             /usr/local/jfrog rt dl  --server-id=$(params.jfrogKey) --spec="$(params.repo)/repository/downSpec.json"

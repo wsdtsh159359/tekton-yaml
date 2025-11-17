@@ -1,0 +1,182 @@
+apiVersion: tekton.dev/v1beta1
+kind: Task
+metadata:
+  name: cosmic-mvn-app-compile
+  namespace: tekton-pipelines
+spec:
+  description: >-
+    这个Task用于苍穹平台maven应用构建，包括java代码、元数据。任务模版负责人：高伟，工号47205
+  results:
+    - name: commitDate
+      description: 提交时间
+    - name: email
+      description: 提交邮箱
+    - name: authorName
+      description: 提交人名称
+  workspaces:
+    - name: mvn
+      mountPath: /usr/local/repository
+  params:
+    - name: runId
+      description: "devops流水线运行ID"
+    - name: taskId
+      description: "devops流水线任务ID"
+    - name: invokeType
+      default: "devopsPipeline"
+    - name: packageType
+      description: "打包类型:all/app/datamodel"
+    - name: includeUnittest
+      description: "是否需要单元测试打包"
+    - name: unittestPackageType
+      description: "单元测试打包类型"
+    - name: includeDemo
+      description: "是否需要Demo打"
+    - name: webappScope
+      default: "false"
+      description: "webapp打包参数"
+    - name: buildTime
+      description: "构建开始时间yyyy-MM-ss HH:mm:ss"
+    - name: triggerName
+      description: "触发人名称"
+      default: "cicd"
+    - name: uploadPath
+      description: "上传路径"
+    - name: artifactoryUrl
+      description: "制品地址"
+    - name: buildImageVersion
+      description:  "构建版本号"
+    - name: scriptUrl
+      description:  "脚本库地址"
+    - name: scriptBranch
+      description:  "使用的脚本分支"
+    - name: cloudName
+      description:  "云名称"
+    - name: appName
+      description:  "应用名称"
+    - name: sql_build_version
+      description:  "sql版本"
+    - name: branch
+      description:  "分支名称"
+    - name: scmUrl
+      description:  "源码库地址"
+    - name: buildNum
+      description:  "构建编号"
+    - name: jfrogKey
+      description:  "制品库标识"
+    - name: updateProcessUrl
+      description:  "构建服务接口地址，告诉构建服务tekton已经启动"
+    - name: updateArtifactsUrl
+      description:  "构建服务接口地址，更新构建服务制品zip信息"
+    - name: buildType
+      description: "构建类型build/review"
+    - name: productNum
+      description: "产品编码"
+    - name: dlType
+      description: "下载依赖类型develop/hotfix"
+    - name: dependcyFeatureName
+      description: "下载依赖feature名称:devfi/patchfi/feature_sit....."
+    - name: mvnEnv
+      description: "mvn编译环境变量"
+#    - name: mvnCli
+#      description: "执行的mvn命令"
+    - name: isStartCspScan
+      description: "是否开启CSP扫描"
+    - name: isTestEnv
+      description: "是否开发测试环境"
+    - name: jdkVersion
+      description: "jdk版本"
+  steps:
+  - name: clone
+    image: 172.17.54.12:1180/tekton/git-init:1.5
+    workingDir: /workspace/$(params.appName)
+    command: [ "/tmp/run.sh" ]
+    args:
+      - "/workspace/$(params.appName)"
+      - "$(params.scmUrl)"
+      - "$(params.branch)"
+  - name: pull-script
+    image: 172.17.54.12:1180/open-source/alpine/git:v2.24.3
+    workingDir: /workspace
+    script: |
+      #!/usr/bin/env ash
+      set -xe
+      ls -a
+      mkdir - p script
+      cd ./script&&git clone $(params.scriptUrl) -b $(params.scriptBranch)
+      scriptCommitId=`cd ./tekton&&git rev-parse HEAD`
+      echo "${scriptCommitId}">../scriptCommitId.txt
+#  - name: update-build-process-info
+#    image: 172.17.54.12:1180/tekton/python:20220926.02
+#    workingDir: /workspace
+#    command: [ "/tmp/run.sh" ]
+#    args:
+#      - "$(params.runId)"
+#      - "$(params.taskId)"
+#      - "$(params.buildNum)"
+#      - "$(params.buildImageVersion)"
+#      - "$(params.scriptUrl)"
+#      - "$(params.scriptBranch)"
+#      - "$(params.invokeType)"
+#      - "$(params.updateProcessUrl)"
+  - name: app-build
+    image: 172.17.54.12:1180/devops/cosmic-mvn-build:20250817
+    workingDir: /workspace/$(params.appName)
+    script: |
+      #!/bin/bash
+      set -e
+      export JAVA_HOME=/usr/local/jdk17
+      export PATH=$JAVA_HOME/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:$MAVEN_HOME/bin
+      echo "当前java版本"
+      java -version
+      commitId=`cat ../commitId.txt`
+      build_date_stamp=$(date '+%Y-%m-%d %H:%M:%S')
+      current_dir=/workspace/$(params.appName)
+      # 开始执行编译
+      echo ${current_dir}
+      if [ -d "${current_dir}/code" ]; then
+        echo "开始code编译:"
+        echo "************************************"
+        echo "因编译日志太长，会影响大家查看，所以:"
+        echo "目前使用编译指令mvn -q会屏蔽编译日志细节，只会输出错误日志，不是卡主了，请大家耐心等待下即可！"
+        echo "当前mvn编译-P参数:$(params.mvnEnv)"
+        echo "************************************"
+        cd "${current_dir}/code/" && mvn clean package -q -P$(params.mvnEnv) -DskipTests
+        #cd "${current_dir}/code/" && mvn clean package -q -P$(params.mvnEnv) -DskipTests -Dbranch=$(params.branch) -Dbuild_num=$(params.buildNum) -DcommitId=$commitId -Dcloud_name=$(params.cloudName) -Dapp_name=$(params.appName) -Dbuild_date_stamp="${build_date_stamp}"
+        mkdir -p ${current_dir}/proguard/lib
+        if [  -f "${current_dir}/code/proguard.pro" ];then
+            mvn dependency:copy-dependencies -q -P$(params.mvnEnv) -DoutputDirectory=${current_dir}/proguard/lib
+        fi
+        jar_path="${current_dir}/code/build"
+        mkdir -p $jar_path
+        pom_files=`cat pom.xml | grep module | sed 's/^.*<module>//g' | sed 's/<\/module>.*$//g'`
+        echo "$pom_files"
+        for module in ${pom_files[*]};
+        do
+            pom_file=`echo $module | sed 's/[[:space:]]//g'`
+            if [[ "$pom_file"x == "<modules>"x ]] || [[ "$pom_file"x == "</modules>"x ]];then
+                echo "当前字符串为非编译工程名称"
+            else
+                if [ -d "${current_dir}/code/$pom_file/target" ]; then
+                     cd ${current_dir}/code/$pom_file/target
+                     #cp -rf *.jar $jar_path||true
+                     echo "查看当前模块编译情况:"
+                     ls
+                #else
+                #    echo "查看当前工程编译情况:"
+                #    echo "ERROR:当前工程不存在编译target目录,编译异常！请仔细检查pom文件后。"
+                #    exit 1
+                fi
+            fi
+        done
+        #echo "查看生成的jar包:"
+        #cd $jar_path&&ls -a
+      fi 
+      if [  -d "${current_dir}/unittest/code/" ];then
+         echo "**************************"
+         echo "【开始单元测试代码编译】"
+         if [  "$(params.includeUnittest)" == "true" ];then
+             cd "${current_dir}/unittest/code/"&&mvn clean package -P$(params.mvnEnv) -DskipTests  
+         fi
+      else
+         echo "当前应用没有单元测试代码需要构建"
+      fi

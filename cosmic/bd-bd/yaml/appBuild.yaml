@@ -1,0 +1,433 @@
+apiVersion: tekton.dev/v1beta1
+kind: Task
+metadata:
+  name: constallation-bd-bd-build
+  namespace: tekton-pipelines
+spec:
+  description: >-
+    这个Task用于星瀚业务特殊应用bd-bd构建。任务模版负责人：高伟，工号47205
+  results:
+    - name: commitDate
+      description: 提交时间
+    - name: email
+      description: 提交邮箱
+    - name: authorName
+      description: 提交人名称
+  workspaces:
+    - name: source
+  params:
+    - name: runId
+    - name: taskId
+    - name: invokeType
+      default: "devopsPipeline"
+    - name: packageType
+      description: "打包类型:all/app/dm"
+    - name: includeUnittest
+      description: "是否需要单元测试打包"
+    - name: includeDemo
+      description: "是否需要Demo打"
+    - name: webappScope
+      default: "false"
+      description: "webapp打包参数"
+    - name: buildTime
+      description: "构建开始时间yyyy-MM-ss HH:mm:ss"
+    - name: triggerName
+      description: "触发人名称"
+    - name: artifactoryUrl
+      description: "制品地址"
+    - name: commitId
+      description: 代码提交ID
+    - name: buildImageVersion
+      description:  "构建编号"
+    - name: scriptUrl
+      description:  "脚本库地址"
+    - name: scriptBranch
+      description:  "使用的脚本分支"
+    - name: cloudName
+      description:  "云名称"
+    - name: appName
+      description:  "应用名称"
+    - name: sql_build_version
+      description:  "sql版本"
+    - name: branch
+      description:  "分支名称"
+    - name: scmUrl
+      description:  "源码库地址"
+    - name: buildNum
+      description:  "构建编号"
+    - name: uploadPath
+    - name: jfrogKey
+      description:  "制品库标识"
+    - name: dlType
+      description:  "下载依赖类型develop/hotfix"
+    - name: dependcyFeatureName
+      description:  "下载依赖feature名称:devfi/patchfi/feature_sit....."
+    - name: updateProcessUrl
+      description:  "构建服务接口地址，告诉构建服务tekton已经启动"
+    - name: updateArtifactsUrl
+      description:  "构建服务接口地址，更新构建服务制品zip信息"
+    - name: buildType
+      description: "构建类型build/review"
+    - name: productNum
+      description:  "产品编码"
+    - name: isStartCspScan
+    - name: targetBranch
+      default: "null"
+    - name: logLevel
+      description: "日志等级"
+      default: "default"
+  steps:
+    - name: pull-script
+      image: 172.17.54.12:1180/open-source/alpine/git:v2.24.3
+      workingDir: $(workspaces.source.path)/$(params.cloudName)-$(params.appName)/$(params.branch)/$(params.buildNum)
+      timeout: 30s
+      script: |
+              #!/usr/bin/env ash
+              set -xe
+              git clone $(params.scriptUrl) -b $(params.scriptBranch)
+              scriptCommitId=`cd ./tekton&&git rev-parse HEAD`
+              echo "${scriptCommitId}">scriptCommitId.txt
+              commitId=`git rev-parse HEAD`
+              email=`git log --pretty=format:"%ce" -n1`
+              echo "${commitId}">commitId.txt
+              echo "${email}">email.txt
+              ls -a
+    - name: update-build-process-info
+      image: 172.17.54.12:1180/tekton/python:383-trace
+      workingDir: $(workspaces.source.path)/$(params.cloudName)-$(params.appName)/$(params.branch)/$(params.buildNum)
+      timeout: 15s
+      resources:
+        requests:
+          memory: 1Gi
+          cpu: 200m
+        limits:
+          memory: 1Gi
+          cpu: 200m
+      script: |
+        #!/bin/sh
+        set -xe
+        scriptCommitId=`cat scriptCommitId.txt`
+        python3 ./tekton/cosmic/common/updateBuildProcessInfo.py $(params.runId) $(params.taskId) "2" $(params.buildNum) $(params.buildImageVersion)  $(params.scriptUrl) $(params.scriptBranch) $(params.commitId) $scriptCommitId $(params.invokeType) $(params.updateProcessUrl)
+    - name: csp-scan
+      image: 172.17.54.12:1180/tekton/python:383-trace
+      workingDir: $(workspaces.source.path)/$(params.cloudName)-$(params.appName)/$(params.branch)/$(params.buildNum)
+      script: |
+          #!/bin/sh
+          set -e
+          commitId=`cat commitId.txt`
+          email=`cat email.txt`
+          if [ "$(params.isStartCspScan)" == "true" ];then
+                canCiStart="false"
+                if [ "$(params.branch)" == "release" ];then
+                     canCiStart="true"
+                fi
+                python3 ./tekton/cosmic/common/cspScan.py $(params.cloudName)-$(params.appName) ${canCiStart} $(params.buildImageVersion) $commitId $(params.jfrogKey) $(params.buildNum) $(params.dlType) $(params.dependcyFeatureName) $(params.branch) $(params.productNum) $email
+          else
+                echo "非基线发布分支不开启fortify及dependcy check扫描！"
+          fi
+    - name: pull-dependcy-jar
+      image: 172.17.54.12:1180/devops/jfrog-cli:20250515
+      workingDir: $(workspaces.source.path)/$(params.cloudName)-$(params.appName)/$(params.branch)/$(params.buildNum)
+      timeout: 300s
+      script: |
+              #!/bin/sh
+              set -xe
+              echo "查看当前目录："
+              # 读取package.json文件，下载应用依赖
+              if [ ! -f "$(workspaces.source.path)/$(params.cloudName)-$(params.appName)/$(params.branch)/$(params.buildNum)/code/package.json" ]; then
+                   echo "当前应用构建不需要下载依赖jar"
+              else
+                   echo "开始下载依赖jar"
+                   mkdir -p $(workspaces.source.path)/$(params.cloudName)-$(params.appName)/$(params.branch)/$(params.buildNum)/repository
+                   spec=`python2 $(workspaces.source.path)/$(params.cloudName)-$(params.appName)/$(params.branch)/$(params.buildNum)/tekton/cosmic/common/getDownLoadSpec.py $(workspaces.source.path)/$(params.cloudName)-$(params.appName)/$(params.branch)/$(params.buildNum)/code/package.json "$(params.dlType)" "$(params.dependcyFeatureName)" "$(workspaces.source.path)/$(params.cloudName)-$(params.appName)/$(params.branch)/$(params.buildNum)/repository"`
+                   echo "查看生成的文件："
+                   echo $spec
+                   echo "下载依赖jar到本地"
+                   /usr/local/jfrog rt dl  --server-id=$(params.jfrogKey) --spec="$(workspaces.source.path)/$(params.cloudName)-$(params.appName)/$(params.branch)/$(params.buildNum)/downSpec.json"
+              fi
+              # 如果是专项制品，则下载单元测试包
+              if [  "$(params.jfrogKey)" == "special" ];then
+                   mkdir -p ./unittest-download
+                   /usr/local/jfrog rt dl  cosmic-build-dependencies/baseline/share/biz-build/biz-dev-env/mservice/lib/bos/bos-unittest*.jar  ./unittest-download/ --flat=true --server-id=baseline
+                   if [  -d "repository/bos" ]; then
+                      rm -rf repository/bos/bos-unittest*.jar||true
+                      mv ./unittest-download/*.jar repository/bos/||true
+                   fi
+              fi
+              if [  "$(params.jfrogKey)" == "special" ] || [ "$(params.jfrogKey)" == "baseline" ];then
+                  if [ -f "code/package.json"  ] && grep -q 'sdk-builder' "$(workspaces.source.path)/$(params.cloudName)-$(params.appName)/$(params.branch)/$(params.buildNum)/code/package.json"; then
+                    echo "下载sdk-builder插件包"
+                    mkdir -p ./sdk-builder-download
+                    /usr/local/jfrog rt dl "cosmic-build-dependencies/sdkbuild_unittest/sdk-builder*.jar" "./sdk-builder-download/" --flat=true --server-id=bos
+                    mv ./sdk-builder*.jar repository/bos/||true
+                  fi
+              fi
+              accurate_jar_path=/workspace/accurate/
+              mkdir -p $accurate_jar_path|true
+              /usr/local/jfrog rt dl cosmic-build-dependencies/accurate/* $accurate_jar_path --flat=true --server-id=$(params.jfrogKey)
+    - name: accurate-info-send
+      image: 172.17.54.12:1180/tekton/python:383-trace
+      workingDir: $(workspaces.source.path)/$(params.cloudName)-$(params.appName)/$(params.branch)/$(params.buildNum)
+      script: |
+        #!/bin/sh
+        commitId=$(params.commitId)
+        sendAccurateBranchName=$(params.branch)
+        if [ "$(params.targetBranch)" != "null" ] && [ "$(params.targetBranch)" != "" ] && [ "$(params.branch)" != "patch" ] && [ "$(params.branch)" != "feature_sit" ];then
+            sendAccurateBranchName="task"
+        fi
+        targetBranch=$(params.targetBranch)
+        if [ "$(params.targetBranch)" == "null" ] || [ "$(params.targetBranch)" == "" ];then
+            targetBranch=$(params.branch)
+        fi
+        python3 ./tekton/cosmic/common/accurate_build_info_send.py $(params.productNum) $(params.cloudName)-$(params.appName) $sendAccurateBranchName $commitId $(params.scmUrl) $targetBranch
+    - name: app-build
+      image: 172.17.54.12:1180/devops/build:$(params.buildImageVersion)
+      workingDir: $(workspaces.source.path)/$(params.cloudName)-$(params.appName)/$(params.branch)/$(params.buildNum)
+      timeout: 1200s
+      script: |
+              #!/usr/bin/env bash
+              set -xe
+              echo "开始更新本地jar依赖库"
+              if [  -d "repository/biz" ]; then
+                     mkdir -p /home/jenkins/biz
+                     cp -rf repository/biz/*.jar /home/jenkins/biz/||true
+              fi
+              if [  -d "repository/bos" ]; then
+                 mkdir -p /home/jenkins/bos
+                 cp -rf repository/bos/*.jar /home/jenkins/bos/||true
+              fi
+              if [  -d "repository/trd" ]; then
+                 mkdir -p /home/jenkins/trd
+                 cp -rf repository/trd/*.jar /home/jenkins/trd/||true
+              fi
+              if [  -d "repository/unittest" ]; then
+                 mkdir -p /home/jenkins/build-unittest/biz m.k;
+                 cp -rf repository/unittest/*.jar /home/jenkins/build-unittest/biz||true
+              fi
+              sendAccurateBranchName=$(params.branch)
+              if [ "$(params.targetBranch)" != "null" ] && [ "$(params.targetBranch)" != "" ] && [ "$(params.branch)" != "patch" ] && [ "$(params.branch)" != "feature_sit" ];then
+                  sendAccurateBranchName="task"
+              fi
+              targetBranch=$(params.targetBranch)
+              if [ "$(params.targetBranch)" == "null" ] || [ "$(params.targetBranch)" == "" ];then
+                  targetBranch=$(params.branch)
+              fi
+              export accurate_jvmArgs="-javaagent:/workspace/accurate/bd-agent-agent-1.0.jar="product=$(params.productNum)\;branch=$sendAccurateBranchName\;targetBranch=$targetBranch\;tenantId=$(params.cloudName)-$(params.appName)\;commitId=$(params.commitId)\;bos=false""
+              echo "开始编译"
+              chmod +x tekton/cosmic/bd-bd/shell/*.sh
+              commitId=$(params.commitId)
+              formatDate=`git log --pretty=format:"%ad" -n1 --date=format:'%Y-%m-%d %H:%M:%S'`
+              commitDate=`date -d "${formatDate}" +%s`
+              echo "提交时间;${commitDate}"
+              email=`git log --pretty=format:"%ce" -n1`
+              echo "当前提交人邮箱:${email}"
+              triggerName=$(params.triggerName)
+              authorName=`git log --pretty=format:"%an" -n1`
+              tee $(results.commitDate.path)
+              echo -n "$commitDate" > $(results.commitDate.path)
+              echo -n "$email" > $(results.email.path)
+              echo -n "$authorName" > $(results.authorName.path)
+              # 根据打包类型选择生成的zip包
+              if [  -d "code/" ]; then
+                  if [  "$(params.packageType)" == "all" ];then
+                     needDm="true"
+                  else
+                     needDm="false"
+                  fi
+                  ./tekton/cosmic/bd-bd/shell/appBuild.sh $(params.cloudName)-$(params.appName) $(workspaces.source.path)/$(params.cloudName)-$(params.appName)/$(params.branch)/$(params.buildNum) $needDm $(workspaces.source.path)/$(params.cloudName)-$(params.appName)/$(params.branch)/$(params.buildNum)/tekton/cosmic/bos-upgrade-1.0.jar $(workspaces.source.path)/$(params.cloudName)-$(params.appName)/$(params.branch)/$(params.buildNum)/datamodel/$(params.cloudName) $(params.branch) $(params.sql_build_version) devops/build:$(params.buildImageVersion) $(params.buildNum) $commitId $(params.cloudName) $(params.appName) $(params.scmUrl) $triggerName $(params.logLevel)
+                  echo "开始压缩应用源码包"
+                  zip -rq resource.zip code
+              fi
+              if [  -d "configuration" ]; then
+                  echo "打包configuration配置文件"
+                  mkdir -p zip/config||true
+                  echo GenerateNum=$(params.buildNum) >> ./configuration/package.properties
+                  echo CommitId=${commitId} >> ./configuration/package.properties
+                  echo AppName=$(params.appName) >> ./configuration/package.properties
+                  echo ZipId=$(params.cloudName)-$(params.appName)-config.$(params.branch).$(params.buildNum) >> ./configuration/package.properties
+                  echo CloudName=$(params.cloudName) >> ./configuration/package.properties
+                  echo BranchName=$(params.branch) >> ./configuration/package.properties
+                  echo ProjectName=$(params.cloudName)-$(params.appName) >> ./configuration/package.properties
+                  echo ZipName=$(params.cloudName)-$(params.appName)-config.zip >> ./configuration/package.properties
+                  current_time_ge=`date '+%Y-%m-%d %H-%M-%S'`
+                  echo GenerateTime=$current_time_ge >> ./configuration/package.properties
+                  cd configuration&&zip -rq $(params.cloudName)-$(params.appName)-config.zip *&&mv $(params.cloudName)-$(params.appName)-config.zip ../zip/config/&& cd ..
+              fi
+              if [  -d "unittest/code/" ]; then
+                     echo "开始单元测试构建"
+                     if [  "$(params.includeUnittest)" == "true" ];then
+                          if [  -d "repository/unittest" ]; then
+                                     mkdir -p /home/jenkins/build-unittest/biz
+                                     cp -rf repository/unittest/*.jar /home/jenkins/build-unittest/biz/
+                          fi
+                          chmod +x ./tekton/cosmic/biz/unittestBuild.sh
+                          testModuleName=biz-$(params.cloudName)-$(params.appName)-unittest
+                          ./tekton/cosmic/bd-bd/shell/unittestBuild.sh $(params.cloudName)-$(params.appName) $testModuleName $(workspaces.source.path)/$(params.cloudName)-$(params.appName)/$(params.branch)/$(params.buildNum) true $(workspaces.source.path)/$(params.cloudName)-$(params.appName)/$(params.branch)/$(params.buildNum)/tekton/cosmic/bos-upgrade-1.0.jar $(workspaces.source.path)/$(params.cloudName)-$(params.appName)/$(params.branch)/$(params.buildNum)/unittest/datamodel $(params.sql_build_version) $(params.cloudName)
+                          echo "开始压缩单元测试源码包"
+                          echo '{"commitId":"$(params.commitId)","branchName":"$(params.branch)","buildNum":"$(params.buildNum)","symbol":"$(params.dependcyFeatureName)-$(params.cloudName)-$(params.appName)"}'>unittest/buildInfo.json
+                          zip -rq test-resource.zip unittest
+                     fi
+              else
+                 echo "当前应用没有单元测试代码需要构建"
+              fi
+              if [  -d "unittest/demo" ]; then
+                      echo "开始demo构建"
+                      if [  "$(params.includeDemo)" == "true" ];then
+                            testModuleName=biz-$(params.cloudName)-$(params.appName)-demo
+                            ./tekton/cosmic/bd-bd/shell/unittestBuild.sh $(params.cloudName)-$(params.appName) $testModuleName $(workspaces.source.path)/$(params.cloudName)-$(params.appName)/$(params.branch)/$(params.buildNum) true $(workspaces.source.path)/$(params.cloudName)-$(params.appName)/$(params.branch)/$(params.buildNum)/tekton/cosmic/bos-upgrade-1.0.jar $(workspaces.source.path)/$(params.cloudName)-$(params.appName)/$(params.branch)/$(params.buildNum)/unittest/demo $(params.sql_build_version) $(params.cloudName)
+                      fi
+              fi
+              if [ "$(params.webappScope)" != "false" ];then
+                      echo "开始web构建"
+                      web_module_name = "$(params.cloudName)-$(params.appName)-web"
+                      chmod +x ./tekton/cosmic/biz/webBuild.sh
+                      ./tekton/cosmic/bd-bd/shell/webBuild.sh $(params.cloudName)-$(params.appName) $web_module_name $(workspaces.source.path)/$(params.cloudName)-$(params.appName)/$(params.branch)/$(params.buildNum) $(workspaces.source.path)/$(params.cloudName)-$(params.appName)/$(params.branch)/$(params.buildNum)/datamodel/$(params.cloudName) ${params.web_app_scopes} $(params.sql_build_version)
+              fi
+              echo "查看打包应用制品："
+              cd  $(workspaces.source.path)/$(params.cloudName)-$(params.appName)/$(params.branch)/$(params.buildNum)/code&&ls -a
+              echo "开始热部署打包"
+              if [ "${needDm}" != "false" ];then
+                 # 判断是否存在hotswap.json文件 TODO
+                 if [ -e "/workspace/$(params.appName)/datamodel/hotswap.json" ]; then
+                    cd zip
+                    unzip $(params.cloudName)-$(params.appName)-dm-$(params.sql_build_version).zip
+                    rm -rf $(params.cloudName)-$(params.appName)-dm-$(params.sql_build_version).zip
+                    mkdir -p hotswap
+                    python /workspace/script/tekton/cosmic/common/hotswap.py /workspace/$(params.appName)/datamodel/hotswap.json /workspace/$(params.appName)/code/build/$(params.cloudName)-$(params.appName)/jar/ /workspace/$(params.appName)/zip/hotswap/
+                    cp -rf /workspace/$(params.appName)/datamodel/hotswap.json .
+                    zip -r $(params.cloudName)-$(params.appName)-dm-$(params.sql_build_version).zip datamodel hotswap hotswap.json
+                 else
+                    echo "没有热部署文件，不需要打包"
+                 fi
+              fi
+    - name: upload-jar-dependcy
+      image: 172.17.54.12:1180/devops/jfrog-cli:20250515
+      workingDir: $(workspaces.source.path)/$(params.cloudName)-$(params.appName)/$(params.branch)/$(params.buildNum)
+      script: |
+              #!/bin/sh
+              set -xe
+              if [  "$(params.buildType)" == "build" ]; then
+                echo "开始上传应用jar依赖"
+                /usr/local/jfrog rt u  "code/build/$(params.cloudName)-$(params.appName)/jar/*.jar" "cosmic-build-dependencies/$(params.dependcyFeatureName)/share/biz-build/biz-dev-env/mservice/lib/biz/" --server-id=$(params.jfrogKey)
+                echo "上传依赖jar完成"
+                if [  -d "unittest/code/build" ]; then
+                    if [  "$(params.includeUnittest)" == "true" ];then
+                      echo "开始上传单元测试jar依赖"
+                      /usr/local/jfrog rt u "unittest/code/build/biz-$(params.cloudName)-$(params.appName)-unittest/jar/*.jar" "cosmic-build-dependencies/${featureName}/share/biz-build/biz-unittest-env/mservice/lib/biz/" --server-id=$(params.jfrogKey)
+                    fi
+                fi
+              else
+                echo "review构建不上传依赖jar"
+              fi
+    - name: upload-artifacts-zip
+      image: 172.17.54.12:1180/devops/jfrog-cli:20250515
+      workingDir: $(workspaces.source.path)/$(params.cloudName)-$(params.appName)/$(params.branch)/$(params.buildNum)
+      script: |
+              #!/bin/sh
+              set -xe
+              echo "开始上传应用元数据包"
+              echo "lastest_build_num: $(params.buildNum)">buildInfo.yaml
+              branchName=$(params.branch)
+              artifactsPath=$(params.uploadPath)
+              if [  "$(params.buildType)" == "build" ]; then
+                  mkdir -p zip/dm
+                  mv  zip/*-1.x.zip zip/dm
+                  /usr/local/jfrog rt u "zip/dm/*.zip" "cosmic-build-artifacts/${artifactsPath}/$(params.buildNum)/datamodel/" --server-id=$(params.jfrogKey)
+                  rm -rf  zip/*demo.zip
+                  echo "开始上传应用java包"
+                  mkdir -p zip/app
+                  mv zip/*.zip zip/app/
+                  /usr/local/jfrog rt u "zip/app/*.zip" "cosmic-build-artifacts/${artifactsPath}/$(params.buildNum)/java/" --server-id=$(params.jfrogKey)
+                  echo "开始上传buildInfo.yaml"
+                  /usr/local/jfrog rt u  "buildInfo.yaml" "cosmic-build-artifacts/${artifactsPath}/" --server-id=$(params.jfrogKey)
+                  if [  -d "configuration/" ]; then
+                      echo "开始上传config-zip包"
+                      echo "当前要上传的config包路径:cosmic-build-artifacts/${artifactsPath}/$(params.buildNum)/config/"
+                      /usr/local/jfrog rt u "zip/config/*.zip" "cosmic-build-artifacts/${artifactsPath}/$(params.buildNum)/config/" --server-id=$(params.jfrogKey)
+                      /usr/local/jfrog rt u "zip/config/*.zip" "cosmic-build-artifacts/${artifactsPath}/$(params.buildNum)/config/" --server-id="fi"
+                      /usr/local/jfrog rt u "zip/config/*.zip" "cosmic-build-artifacts/${artifactsPath}/$(params.buildNum)/config/" --server-id="scm"
+                      /usr/local/jfrog rt u "zip/config/*.zip" "cosmic-build-artifacts/${artifactsPath}/$(params.buildNum)/config/" --server-id="hr"
+                  fi
+                  echo "开始上传到财务领域制品库"
+                  /usr/local/jfrog rt u "zip/dm/*.zip" "cosmic-build-artifacts/${artifactsPath}/$(params.buildNum)/datamodel/" --server-id="fi"
+                  /usr/local/jfrog rt u "zip/app/*.zip" "cosmic-build-artifacts/${artifactsPath}/$(params.buildNum)/java/" --server-id="fi"
+                  /usr/local/jfrog rt u  "buildInfo.yaml" "cosmic-build-artifacts/${artifactsPath}/" --server-id="fi"
+                  echo "开始上传到供应链领域制品库"
+                  /usr/local/jfrog rt u "zip/dm/*.zip" "cosmic-build-artifacts/${artifactsPath}/$(params.buildNum)/datamodel/" --server-id="scm"
+                  /usr/local/jfrog rt u "zip/app/*.zip" "cosmic-build-artifacts/${artifactsPath}/$(params.buildNum)/java/" --server-id="scm"
+                  /usr/local/jfrog rt u  "buildInfo.yaml" "cosmic-build-artifacts/${artifactsPath}/" --server-id="scm"
+                  echo "开始上传到HR领域制品库"
+                  /usr/local/jfrog rt u "zip/dm/*.zip" "cosmic-build-artifacts/${artifactsPath}/$(params.buildNum)/datamodel/" --server-id="hr"
+                  /usr/local/jfrog rt u "zip/app/*.zip" "cosmic-build-artifacts/${artifactsPath}/$(params.buildNum)/java/" --server-id="hr"
+                  /usr/local/jfrog rt u  "buildInfo.yaml" "cosmic-build-artifacts/${artifactsPath}/" --server-id="hr"
+              else
+                  echo "review构建不上传zip包"
+              fi
+              if [  -d "unittest/code/" ]; then
+                 if [  "$(params.includeUnittest)" == "true" ];then
+                     /usr/local/jfrog rt u "./test-resource.zip" "cosmic-sonarscan-resource/${artifactsPath}/" --server-id="source"
+                 fi
+              fi
+              if [  -d "code/" ]; then
+                  /usr/local/jfrog rt u "$(workspaces.source.path)/$(params.cloudName)-$(params.appName)/$(params.branch)/$(params.buildNum)/resource.zip" "cosmic-sonarscan-resource/${artifactsPath}/" --server-id="source"
+              fi
+    - name: update-artifacts-info
+      image: 172.17.54.12:1180/tekton/python:383-trace
+      workingDir: $(workspaces.source.path)/$(params.cloudName)-$(params.appName)/$(params.branch)/$(params.buildNum)
+      script: |
+              #!/bin/sh
+              set -e
+              if [  "$(params.buildType)" == "build" ]; then
+                   python3 ./tekton/cosmic/common/updateBuildArtifactsInfo.py "$(params.runId)" "$(params.taskId)" $(params.buildNum) "$(workspaces.source.path)/$(params.cloudName)-$(params.appName)/$(params.branch)/$(params.buildNum)/zip" "$(params.artifactoryUrl)" "$(params.updateArtifactsUrl)"
+              else
+                  echo "review构建不上传制品信息"
+              fi
+    - name: upload-trace-server
+      image: 172.17.54.12:1180/tekton/python:383-trace
+      workingDir: $(workspaces.source.path)/$(params.cloudName)-$(params.appName)/$(params.branch)/$(params.buildNum)
+      script: |
+              #!/bin/sh
+              set -xe
+              if [  "$(params.buildType)" == "build" ]; then
+                  jarDirPath="null"
+                  jarZipExsit="false"
+                  appMD5="null"
+                  if [  -d "code/" ]; then
+                       jarDirPath="code/build/$(params.cloudName)-$(params.appName)/jar/"
+                       jarZipExsit="true"
+                       appMD5=$(md5sum zip/app/$(params.cloudName)-$(params.appName).zip)
+                       appMD5="${appMD5%% *}"
+                  fi
+                  dmZipExsit="false"
+                  dmMD5="null"
+                  if [  -d "datamodel/" ]; then
+                       datamodelPath="code/build/$(params.cloudName)-$(params.appName)/jar/"
+                       dmZipExsit="true"
+                       dmMD5=$(md5sum zip/dm/$(params.cloudName)-$(params.appName)-dm-$(params.sql_build_version).zip)
+                       dmMD5="${dmMD5%% *}"
+                  fi
+                  configZipExsit="false"
+                  configMD5="null"
+                  if [  -d "configuration/" ]; then
+                       configZipExsit="true"
+                       if [  -f "zip/config/$(params.cloudName)-$(params.appName)-config.zip" ]; then
+                          configMD5=$(md5sum zip/config/$(params.cloudName)-$(params.appName)-config.zip)
+                          configMD5="${configMD5%% *}"
+                       fi
+                  fi
+                  cloudName=$(params.cloudName)
+                  appName=$(params.appName)
+                  branchName=$(params.branch)
+                  buildNum=$(params.buildNum)
+                  scmUrl=$(params.scmUrl)
+                  commitId=$(params.commitId)
+                  artifactoryUrl=$(params.artifactoryUrl)
+                  triggerName=$(params.triggerName)
+                  buildTime="$(params.buildTime)"
+                  imageTag=$(params.buildImageVersion)
+                  sql_build_version=$(params.sql_build_version)
+                  python3 ./tekton/cosmic/common/reportToTraceServerNew.py --jarDirPath $jarDirPath --jarZipExsit $jarZipExsit --dmZipExsit $dmZipExsit --cloudName $cloudName --appName $appName --branchName $branchName --buildNum $buildNum --scmUrl $scmUrl --commitId $commitId --artifactoryUrl $artifactoryUrl --triggerName $triggerName --buildTime $(params.buildTime) --imageTag $imageTag --sql_build_version $sql_build_version --appMD5 $appMD5 --dmMD5 $dmMD5 --jfrogKey $(params.jfrogKey) --buildImageVersion $(params.buildImageVersion) --dlType $(params.dlType) --dependcyFeatureName $(params.dependcyFeatureName) --productNum $(params.productNum) --packageJsonExsit "false" --package_json_path "null" --configZipExsit $configZipExsit --configMD5 $configMD5
+                  #python3 ./tekton/cosmic/common/reportToTraceServer2.py $jarDirPath $jarZipExsit $dmZipExsit $cloudName $appName $branchName $buildNum $scmUrl $commitId $artifactoryUrl $triggerName $(params.buildTime)  $imageTag $sql_build_version $appMD5 $dmMD5 $(params.jfrogKey) $(params.buildImageVersion) $(params.dlType) $(params.dependcyFeatureName) $(params.productNum) "false "null" $configZipExsit $configMD5
+              else
+                  echo "review构建不上传追溯系统"
+              fi

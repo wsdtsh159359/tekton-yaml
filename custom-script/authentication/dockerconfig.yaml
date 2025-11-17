@@ -1,0 +1,8 @@
+apiVersion: v1
+kind: Secret
+metadata:
+  name: dockerconfig
+  namespace: custom-script-pipelines
+type: kubernetes.io/dockerconfig
+data:
+  config.json: ewoJImF1dGhzIjogewoJCSIxNzIuMTcuNTQuMTI6MTE4MCI6IHsKCQkJImF1dGgiOiAiWVdSdGFXNDZTMmx1WjJSbFpVQmphV05rSkRJd01qQT0iCgkJfQoJfSwKCSJIdHRwSGVhZGVycyI6IHsKCQkiVXNlci1BZ2VudCI6ICJEb2NrZXItQ2xpZW50LzE5LjAzLjEyIChsaW51eCkiCgl9Cn0=

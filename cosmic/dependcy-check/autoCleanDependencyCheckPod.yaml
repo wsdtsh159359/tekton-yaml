@@ -1,0 +1,30 @@
+apiVersion: batch/v1beta1
+kind: CronJob
+metadata:
+  name: dependency-check-cleanup-pipelineruns
+spec:
+  # 每15分钟运行一次
+  schedule: "*/15 * * * *"
+  concurrencyPolicy: Forbid
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          restartPolicy: OnFailure
+          serviceAccount: cleaner
+          containers:
+            - name: kubectl
+              image: 172.17.54.12:1180/tekton/ctron/kubectl:latest
+              env:
+                - name: NUM_TO_KEEP
+                  # 保留最近的N条PipelinRun
+                  value: "10"
+                - name: TEKTON_NAMESPACE
+                  # 设定在pipelines namespace执行操作
+                  value: "dependcy-check"
+              command:
+                - /bin/bash
+                - -c
+                - |
+                  TO_DELETE="$(kubectl get pipelinerun -n ${TEKTON_NAMESPACE} -o jsonpath='{range .items[?(@.status.completionTime)]}{.status.completionTime}{" "}{.metadata.name}{"\n"}{end}' | sort | head -n -${NUM_TO_KEEP} | awk '{ print $2}')"
+                  test -n "$TO_DELETE" && kubectl delete pipelinerun -n ${TEKTON_NAMESPACE} ${TO_DELETE} || true

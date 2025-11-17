@@ -1,0 +1,61 @@
+apiVersion: tekton.dev/v1beta1
+kind: Task
+metadata:
+  name: stars-front-build-task
+  namespace: tekton-pipelines
+spec:
+  description: >-
+    这个Task用于星辰前端应用构建。任务模版负责人：高伟，工号47205
+  workspaces:
+    - name: source
+      mountPath: /var/kingdee/xc
+  params:
+    - name: runId
+      description: "devops流水线运行ID"
+    - name: taskId
+      description: "devops流水线任务ID"
+    - name: branch
+      description:  "分支名称"
+    - name: buildNum
+      description:  "构建编号"
+    - name: buildEnv
+      default: "feat"
+    - name: scmUrl
+    - name: cloudName
+    - name: appName
+  steps:
+  - name: clone
+    image: 172.17.54.12:1180/tekton/git-init:v0.26.0
+    workingDir: $(workspaces.source.path)/bos-dev-platform/$(params.branch)/$(params.buildNum)
+    script: |
+      #!/bin/sh
+      echo "172.17.201.39  gitlab.kingdee.com">>/etc/hosts
+      git config --global --unset http.proxy
+      set -eu -o pipefail
+      CHECKOUT_DIR="./"
+      /ko-app/git-init \
+            -url "$(params.scmUrl)" \
+            -revision "$(params.branch)" \
+            -path "$CHECKOUT_DIR" \
+            -sslVerify="false"
+      commitId=`git rev-parse --short HEAD`
+      email=`git log --pretty=format:"%ce" -n1`
+      echo "${commitId}">./commitId.txt
+      echo "${email}">/email.txt
+  - name: app-build
+    image: 172.17.54.12:1180/xc/webbuild:5012
+    workingDir: $(workspaces.source.path)/bos-dev-platform/$(params.branch)/$(params.buildNum)
+    securityContext:
+      runAsUser: 0
+    script: |
+        #!/bin/bash
+        set -xe
+        echo "开始编译前端代码"
+        node -v
+        npm -v
+        yarn -v
+        echo "查看当前启动用户:"
+        chmod -R 777 $(workspaces.source.path)/bos-dev-platform/$(params.branch)/$(params.buildNum)
+        commitId=`cat commitId.txt`
+        echo "commitId:${commitId}"
+        $(workspaces.source.path)/xcbuild/runwebapp.sh $(params.cloudName)-$(params.appName) $commitId $(params.branch) $(params.branch) $(workspaces.source.path)/bos-dev-platform/$(params.branch)/$(params.buildNum)/ $(params.buildEnv)

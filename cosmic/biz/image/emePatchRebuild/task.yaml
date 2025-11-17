@@ -1,0 +1,102 @@
+apiVersion: tekton.dev/v1beta1
+kind: Task
+metadata:
+  name: create-constallation-build-image
+  namespace: tekton-pipelines
+spec:
+  description: >-
+    这个任务是为了星瀚应用构建镜像及更新各领域开发目录和历史开发目录平台包.
+  params:
+  - name: patchVersion
+    type: string
+  - name: IMAGE
+    description: 要构建的镜像名称.
+  - name: DOCKERFILE
+    description: Dockerfile所在位置
+    default: ./Dockerfile
+  - name: CONTEXT
+    description: 上下文路径
+    default: ./
+  - name: EXTRA_ARGS
+    default: ""
+  - name: BUILDER_IMAGE
+    description: kaniko工具镜像
+    default: 172.17.54.12:1180/tekton/kaniko:latest
+  workspaces:
+    - name: docker
+      mountPath: /kaniko/.docker
+  steps:
+    - name: pull-installation-package
+      image: 172.17.54.12:1180/devops/jfrog-cli:20241220
+      workingDir: /workspace
+      script: |
+        #!/bin/sh
+        set -x
+        echo "开始下载安装包"
+         /usr/local/jfrog rt dl "constallation-patch/$(params.patchVersion)/setup/*.zip" "/workspace/" --flat=true --explode=true --server-id="patch"
+    - name: polymerization-jar
+      image: 172.17.54.12:1180/devops/build:3.2.1
+      workingDir: /workspace
+      script: |
+        #!/bin/sh
+        set -xe   
+        echo "开始上传jar包"
+        mkdir -p zip/biz
+        mkdir -p zip/bos
+        mkdir -p zip/trd
+        mkdir -p lib/biz
+        mkdir -p lib/bos
+        mkdir -p lib/trd
+        rm -rf bos-setup/apppackage/trd/trd-legacy.zip||true
+        unzip biz-setup/apppackage/biz/\*.zip -d zip/biz/
+        unzip bos-setup/apppackage/bos/\*.zip -d zip/bos/
+        unzip bos-setup/apppackage/trd/\*.zip -d zip/trd/
+        mv  bos-setup/dockerfiles/static-file-service/webapp /workspace/
+        find  -L zip/biz/ -name "*.jar" -exec mv {} lib/biz \;
+        find  -L zip/bos/ -name "*.jar" -exec mv {} lib/bos \;
+        find  -L zip/trd/ -name "*.jar" -exec mv {} lib/trd \;
+        cd  /workspace/webapp/&& rm -rf .svn .git&&find ./ | grep __MACOSX | xargs rm -rf||true
+        echo "生成Dockerfile"
+        cat << EOF > Dockerfile
+        FROM 172.17.54.12:1180/devops/build:sunJdk1.8.1202
+        COPY lib/biz /home/jenkins/biz
+        COPY lib/bos /home/jenkins/bos
+        COPY lib/trd /home/jenkins/trd
+        EOF
+#    - name: build-and-push
+#      workingDir: /workspace
+#      image: $(params.BUILDER_IMAGE)
+#      command:
+#        - /kaniko/executor
+#        - $(params.EXTRA_ARGS)
+#        - --dockerfile=$(params.DOCKERFILE)
+#        - --context=$(params.CONTEXT)
+#        - --destination=$(params.IMAGE)
+#    - name: update-domain-dev-dirs
+#      image: 172.17.54.12:1180/devops/jfrog-cli:20241220
+#      workingDir: /workspace
+#      script: |
+#        #!/bin/sh
+#        set -xe
+#        echo "开始更新星瀚开发目录"
+#        echo "开始更新星瀚各领域开发目录bos和trd包"
+#        for domain in "fi" "other" "scm" "hr"
+#        do
+#           featureName="dev${domain}"
+#           echo "featureName:${featureName}"
+#           /usr/local/jfrog rt del "cosmic-build-dependencies/${featureName}/share/biz-build/biz-dev-env/mservice/lib/trd/"  --server-id=${domain} --quiet
+#           /usr/local/jfrog rt del "cosmic-build-dependencies/${featureName}/share/biz-build/biz-dev-env/mservice/lib/bos/"  --server-id=${domain} --quiet
+#           /usr/local/jfrog rt u "/workspace/lib/bos/" "cosmic-build-dependencies/${featureName}/share/biz-build/biz-dev-env/mservice/lib/bos/" --flat=true --explode=false --server-id=${domain} --quiet
+#           /usr/local/jfrog rt u "/workspace/lib/trd/" "cosmic-build-dependencies/${featureName}/share/biz-build/biz-dev-env/mservice/lib/trd/" --flat=true --explode=false --server-id=${domain} --quiet
+#        done;
+#    - name: update-history-dev-dirs
+#      image: 172.17.54.12:1180/devops/jfrog-cli:20241220
+#      workingDir: /workspace
+#      script: |
+#        #!/bin/sh
+#        set -xe
+#        echo "开始更新星瀚历史开发目录"
+#        /usr/local/jfrog rt del "cosmic-history-build-dependencies/$(params.patchVersion)/biz-dev-env/mservice/lib/trd/"  --server-id=cosmic-dev --quiet
+#        /usr/local/jfrog rt del "cosmic-history-build-dependencies/$(params.patchVersion)/biz-dev-env/mservice/lib/bos/"  --server-id=cosmic-dev --quiet
+#        /usr/local/jfrog rt u "/workspace/lib/bos/" "cosmic-history-build-dependencies/$(params.patchVersion)/biz-dev-env/mservice/lib/bos/" --flat=true --explode=false --server-id=cosmic-dev --quiet
+#        /usr/local/jfrog rt u "/workspace/lib/trd/" "cosmic-history-build-dependencies/$(params.patchVersion)/biz-dev-env/mservice/lib/trd/" --flat=true --explode=false --server-id=cosmic-dev --quiet

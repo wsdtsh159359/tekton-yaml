@@ -1,0 +1,30 @@
+apiVersion: tekton.dev/v1beta1
+kind: PipelineRun
+metadata:
+  name: rm-front-build-run
+  namespace: tekton-pipelines
+spec:
+  serviceAccountName: rm-build-bot
+  pipelineRef:
+    name: rm-build-pipeline
+  podTemplate:
+    nodeSelector:
+      use: build
+  params:
+    - name: cloudName
+      value: "de"
+    - name: appName
+      value: "rm"
+    - name: isStart
+      value: "true"
+  workspaces:
+    - name: dockerconfig
+      secret:
+        secretName: dockerconfig
+    - name: kubeconfig
+      secret:
+        secretName: k8s-kubeconfig
+
+
+
+

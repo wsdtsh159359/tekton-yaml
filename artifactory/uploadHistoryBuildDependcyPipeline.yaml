@@ -1,0 +1,19 @@
+apiVersion: tekton.dev/v1beta1
+kind: Pipeline
+metadata:
+  namespace: tekton-pipelines
+  name: upload-history-build-dependency-pipe
+spec:
+  workspaces:
+    - name: dockerconfig
+    - name: kubeconfig
+  params:
+    - name: patchVersion
+      description: "补丁版本"
+  tasks:
+    - name: upload
+      taskRef:
+        name: upload-history-build-dependency-task
+      params:
+        - name: patchVersion
+          value: $(params.patchVersion)

@@ -1,0 +1,67 @@
+apiVersion: tekton.dev/v1beta1
+kind: PipelineRun
+metadata:
+   name: bd-bd-build-run
+   namespace: tekton-pipelines
+spec:
+  pipelineRef:
+    name: bd-bd-build-pipeline
+  podTemplate:
+    nodeSelector:
+      use: build
+  params:
+    - name: packageType
+      value: "all"
+    - name: includeUnittest
+      value: "true"
+    - name: includeDemo
+      value: "true"
+    - name: webappScope
+      value: "false"
+    - name: buildTime
+      value: "1649212465821"
+    - name: triggerName
+      value: "gaowei"
+    - name: artifactoryUrl
+      value: "xxxx"
+    - name: commitId
+      value: "sadasfggf4"
+    - name: buildImageVersion
+      value: "4.0.020"
+    - name: scriptUrl
+      value: "http://gitlab.kingdee.com/cicd/tekton.git"
+    - name: scriptBranch
+      value: "develop"
+    - name: cloudName
+      value: "bd"
+    - name: appName
+      value: "bd"
+    - name: sql_build_version
+      value: "1.x"
+    - name: branch
+      value: "patch"
+    - name: scmUrl
+      value: "http://gitlab.kingdee.com/bd/bd.git"
+    - name: buildNum
+      value: "202203023164900"
+    - name: jfrogKey
+      value: "other"
+    - name: dlType
+      value: "develop"
+    - name: dependcyFeatureName
+      value: "patchother"
+  workspaces:
+    - name: shared-workspace
+      subPath: source
+      persistentVolumeClaim:
+        claimName: cosmic-source-claim
+    - name: dockerconfig
+      secret:
+        secretName: dockerconfig
+    - name: kubeconfig
+      secret:
+        secretName: k8s-kubeconfig
+
+
+
+

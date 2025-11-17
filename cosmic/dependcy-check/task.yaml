@@ -1,0 +1,123 @@
+apiVersion: tekton.dev/v1beta1
+kind: Task
+metadata:
+  name: dependcy-check
+  namespace: dependcy-check
+spec:
+  description: >-
+    这个Task用于苍穹/星瀚依赖包检查。任务模版负责人：薛霆，工号40015
+  workspaces:
+    - name: trd-repo
+    - name: script-repo
+  params:
+    - name: scanTaskPkValue
+      description: "扫描任务唯一标识"
+    - name: reportNumber
+      description:  "扫描编号"
+    - name: userId
+      description: "扫描启动用户"
+    - name: cosmicUrl
+      description: "苍穹接口"
+    - name: accountId
+      description: "苍穹数据中心id"
+    - name: tenantid
+      description: "苍穹租户id"
+    - name: appId
+      description: "应用编码"
+    - name: appSecuret
+      description: "应用秘钥"
+    - name: user
+      description: "接口调用用户"
+    - name: scriptUrl
+      description: "脚本库地址"
+      default: "http://gitlab.kingdee.com/cicd/tekton.git"
+    - name: scriptBranch
+      description: "使用的脚本分支"
+      default: "develop"
+  steps:
+  - name: pull-script
+    image: 172.17.54.12:1180/open-source/alpine/git:v2.24.3
+    workingDir: $(workspaces.script-repo.path)/$(params.reportNumber)
+    timeout: 60s
+    resources:
+      requests:
+        memory: 1Gi
+        cpu: 200m
+      limits:
+        memory: 1Gi
+        cpu: 200m
+    script: |
+      #!/usr/bin/env ash
+      set -xe
+      rm -rf tekton
+      git clone $(params.scriptUrl) -b $(params.scriptBranch)
+  - name: init-cosmic-task
+    image: 172.17.54.12:1180/tekton/python:383-trace
+    workingDir: $(workspaces.script-repo.path)/$(params.reportNumber)
+    timeout: 60s
+    resources:
+      requests:
+        memory: 1Gi
+        cpu: 200m
+      limits:
+        memory: 1Gi
+        cpu: 200m
+    script: |
+      #!/usr/bin/env ash
+      set -xe
+      cd $(workspaces.script-repo.path)/$(params.reportNumber)
+      mkdir repo && cd repo
+      python3 $(workspaces.script-repo.path)/$(params.reportNumber)/tekton/cosmic/dependcy-check/CallBackProcessing.py $(workspaces.trd-repo.path) $(params.cosmicUrl) $(params.accountId) $(params.tenantid) $(params.appId) $(params.appSecuret) $(params.user) $(params.scanTaskPkValue) $(params.reportNumber) $(params.userId)
+  - name: dependency-check
+    image: 172.17.54.12:1180/tekton/dependency-check-client:20220421
+    workingDir: $(workspaces.trd-repo.path)
+    timeout: 1200s
+    resources:
+      requests:
+        memory: 8Gi
+        cpu: 1000m
+      limits:
+        memory: 8Gi
+        cpu: 1000m
+    script: |
+      #!/usr/bin/env bash
+      set -xe
+      echo "开始执行扫描："
+      rm -rf /var/dependency-check/data/*
+      cp -r $(workspaces.script-repo.path)/nvd/data/* /var/dependency-check/data/
+      cd /var/dependency-check/bin/
+      bash ./dependency-check.sh --out $(workspaces.script-repo.path)/$(params.reportNumber)/tekton/cosmic/dependcy-check/result/ --scan $(workspaces.script-repo.path)/$(params.reportNumber)/repo/ --format HTML --format JSON --project $(params.reportNumber) --noupdate --disableCentral --disableOssIndex --disableBundleAudit
+  - name: parse-result-json
+    image: 172.17.54.12:1180/tekton/python:383-trace
+    workingDir: $(workspaces.script-repo.path)/$(params.reportNumber)
+    timeout: 1200s
+    resources:
+      requests:
+        memory: 1Gi
+        cpu: 200m
+      limits:
+        memory: 1Gi
+        cpu: 200m
+    script: |
+      #!/bin/sh
+      set -xe
+      cd tekton/cosmic/dependcy-check
+      python3 ./main.py $(params.cosmicUrl) $(params.accountId) $(params.tenantid) $(params.appId) $(params.appSecuret) $(params.user) $(params.scanTaskPkValue) $(params.reportNumber)
+  - name: upload-html-report
+    image: 172.17.54.12:1180/devops/jfrog-cli:20241220
+    workingDir: $(workspaces.script-repo.path)/$(params.reportNumber)
+    timeout: 1200s
+    resources:
+      requests:
+        memory: 1Gi
+        cpu: 200m
+      limits:
+        memory: 1Gi
+        cpu: 200m
+    script: |
+      #!/bin/sh
+      set -xe
+      echo "将原始报告上传至制品库"
+      cd tekton/cosmic/dependcy-check
+      echo |/usr/local/jfrog  rt c devops --url=http://172.17.201.20:31103/artifactory/ --user=admin --password=Untitled-1.jfrog
+      /usr/local/jfrog rt u "result/dependency-check-report.html" "dependency-check-report/dependency-check/$(params.reportNumber)/" --server-id=devops

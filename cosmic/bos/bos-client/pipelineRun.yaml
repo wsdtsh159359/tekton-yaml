@@ -1,0 +1,40 @@
+apiVersion: "tekton.dev/v1beta1"
+kind: "PipelineRun"
+metadata:
+  name: "cosmic-bos-client-build-o-srcmr"
+  namespace: "tekton-pipelines"
+spec:
+  params:
+    - name: "runId"
+      value: "159359"
+    - name: "taskId"
+      value: "5"
+    - name: "buildNum"
+      value: "202304211337139"
+    - name: "updateResultUrl"
+      value: "http://172.19.110.208:8991/build-metadata/cosmic/record/update/result/"
+    - name: "buildTime"
+      value: "1682055433949"
+    - name: "scmUrl"
+      value: "http://192.168.16.99/svn/bos-server/branches/bos-server-dev-20170724/kd_bos_server/bos-server/package-server/static-file-service/webapp"
+    - name: "triggerName"
+      value: "李雪峰"
+    - name: "branch"
+      value: "patch"
+    - name: "webappSvnUrl"
+      value: "http://192.168.16.99/svn/bos-server/branches/bos-server-dev-20170724/kd_bos_server/bos-server/package-server/static-file-service/webapp"
+  pipelineRef:
+    apiVersion: "tekton.dev/v1beta1"
+    name: "cosmic-front-pipeline"
+  podTemplate:
+    nodeSelector:
+      use: "build"
+  serviceAccountName: "build-bot"
+  workspaces:
+    - {}
+    - name: "dockerconfig"
+      secret:
+        secretName: "dockerconfig"
+    - name: "kubeconfig"
+      secret:
+        secretName: "k8s-kubeconfig"

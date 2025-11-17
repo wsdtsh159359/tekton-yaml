@@ -1,0 +1,40 @@
+apiVersion: tekton.dev/v1beta1
+kind: Task
+metadata:
+  name: clean-consistency-check-workspace-task
+  namespace: dependcy-check
+spec:
+  description: >-
+    这个Task用于清理挂载的工作空间。任务模版负责人：薛霆，工号40015
+  workspaces:
+    - name: source
+      mountPath: /consistency-check
+  params:
+    - name: cloudName
+      description: "云名称"
+    - name: appName
+      description: "应用名称"
+    - name: branch
+      description: "代码分支"
+    - name: taskRecordNumber
+      description: "用于区分目录"
+  steps:
+  - name: clearn-workspace
+    image: 172.17.54.12:1180/open-source/alpine/git:v2.24.3
+    workingDir: $(workspaces.source.path)/$(params.cloudName)-$(params.appName)/$(params.branch)/$(params.taskRecordNumber)
+    timeout: 1200s
+    resources:
+      requests:
+        memory: 1Gi
+        cpu: 200m
+      limits:
+        memory: 1Gi
+        cpu: 200m
+    script: |
+      #!/usr/bin/env ash
+      set -xe
+      echo "开始清理目录空间:"
+      echo "当前清理目录为："
+      echo "$(workspaces.source.path)/$(params.cloudName)-$(params.appName)/$(params.branch)/$(params.taskRecordNumber)"
+      rm -rf $(workspaces.source.path)/$(params.cloudName)-$(params.appName)/$(params.branch)/$(params.taskRecordNumber)
+      echo "清理目录空间完成"

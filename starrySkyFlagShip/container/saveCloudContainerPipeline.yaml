@@ -1,0 +1,29 @@
+apiVersion: tekton.dev/v1beta1
+kind: Pipeline
+metadata:
+  namespace: tekton-pipelines
+  name: starry-sky-flagship-save-container
+spec:
+  params:
+    - name: cloudName
+      description:  "云名称名称"
+    - name: appName
+      description:  "应用名称"
+    - name: scriptUrl
+      default: "http://gitlab.kingdee.com/cicd/tekton.git"
+    - name: scriptBranch
+      default: "release"
+  tasks:
+    - name: package
+      taskRef:
+        name: starry-sky-flagship-save-container
+      params:
+        - name: cloudName
+          value: $(params.cloudName)
+        - name: appName
+          value: $(params.appName)
+        - name: scriptUrl
+          value: $(params.scriptUrl)
+        - name: scriptBranch
+          value: $(params.scriptBranch)
+

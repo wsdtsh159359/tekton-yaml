@@ -1,0 +1,48 @@
+apiVersion: tekton.dev/v1beta1
+kind: Task
+metadata:
+  name: ext-pull-script
+  namespace: tekton-pipelines
+spec:
+  description: >-
+    这个Task用于下载biz-bos-ext构建脚本到构建容器中。任务模版负责人：高伟，工号47205
+  workspaces:
+    - name: source
+  params:
+    - name: runId
+    - name: taskId
+    - name: invokeType
+    - name: buildImageVersion
+    - name: scriptUrl
+      description:  "脚本库地址"
+    - name: scriptBranch
+      description:  "使用的脚本分支"
+    - name: cloudName
+      description:  "云名称"
+    - name: branch
+      description:  "分支名称"
+    - name: buildNum
+      description:  "构建编号"
+  steps:
+    - name: pull-script
+      image: 172.17.54.12:1180/open-source/alpine/git:v2.24.3
+      workingDir: $(workspaces.source.path)/$(params.cloudName)/$(params.branch)/$(params.buildNum)
+      timeout: 30s
+      resources:
+        requests:
+          memory: 1Gi
+          cpu: 200m
+        limits:
+          memory: 1Gi
+          cpu: 200m
+      script: |
+        #!/usr/bin/env ash
+        set -xe
+        if [ ! -d "./tekton" ]; then
+            git clone $(params.scriptUrl) -b $(params.scriptBranch)
+        else
+            rm -rf ./tekton||true
+            git clone $(params.scriptUrl) -b $(params.scriptBranch)
+        fi
+        scriptCommitId=`cd ./tekton&&git rev-parse HEAD`
+        echo "${scriptCommitId}">scriptCommitId.txt

@@ -1,0 +1,97 @@
+apiVersion: tekton.dev/v1beta1
+kind: Pipeline
+metadata:
+  namespace: tekton-pipelines
+  name: micro-service-pipeline
+spec:
+  workspaces:
+    - name: shared-workspace
+    - name: maven-repo
+    - name: dockerconfig
+    - name: kubeconfig
+  params:
+    - name: url
+    - name: imageUrl
+    - name: imageTag
+    - name: revision
+      default: master
+    - name: moduleName
+    - name: pathToYamlFile
+  tasks:
+    - name: fetch-repository
+      taskRef:
+        name: git-clone
+      workspaces:
+        - name: output
+          workspace: shared-workspace
+      params:
+        - name: url
+          value: $(params.url)
+        - name: revision
+          value: $(params.revision)
+        - name: subdirectory
+          value: $(params.moduleName)
+        - name: deleteExisting
+          value: "true"
+    - name: run-build
+      taskRef:
+        name: maven-build
+      runAfter:
+        - fetch-repository
+      workspaces:
+        - name: source
+          workspace: shared-workspace
+        - name: maven
+          workspace: maven-repo
+      params:
+        - name: moduleName
+          value: "$(params.moduleName)"
+    #    - name: sonar
+    #      taskRef:
+    #        name: sonar-scanner
+    #      runAfter:
+    #        - run-build
+    #      workspaces:
+    #        - name: source
+    #          workspace: shared-workspace
+    #      params:
+    #        - name: moduleName
+    #          value: "$(params.moduleName)"
+    - name: kaniko
+      taskRef:
+        name: kaniko
+      runAfter:
+        - run-build
+      workspaces:
+        - name: source
+          workspace: shared-workspace
+        - name: docker
+          workspace: dockerconfig
+      params:
+        - name: DOCKERFILE
+          value: src/main/docker/Dockerfile
+        - name: IMAGE
+          value: $(params.imageUrl)/$(params.moduleName):$(params.imageTag)
+        - name: CONTEXT
+          value: $(params.moduleName)/$(params.moduleName)
+        - name: BUILDER_IMAGE
+          value: 172.17.54.12:1180/tekton/kaniko:latest
+    - name: deploy
+      taskRef:
+        name: deploy
+      runAfter:
+        - kaniko
+      workspaces:
+        - name: source
+          workspace: shared-workspace
+      params:
+        - name: moduleName
+          value: "$(params.moduleName)"
+        - name: pathToYamlFile
+          value: $(params.pathToYamlFile)
+        - name: imageUrl
+          value: $(params.imageUrl)
+        - name: imageTag
+          value: $(params.imageTag)
+        - name: imageDigest
+          value: $(tasks.kaniko.results.IMAGE-DIGEST)

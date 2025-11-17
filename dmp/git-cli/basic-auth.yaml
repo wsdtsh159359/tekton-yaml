@@ -1,0 +1,12 @@
+kind: Secret
+apiVersion: v1
+metadata:
+  name: git-basic-auth-secret
+  namespace: tekton-pipelines
+type: Opaque
+stringData:
+  .gitconfig: |
+    [credential "http://gitlab.kingdee.com"]
+      helper = store
+  .git-credentials: |
+    http://dmp_cicd:uRdCho$78rsd@gitlab.kingdee.com

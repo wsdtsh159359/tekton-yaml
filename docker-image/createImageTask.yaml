@@ -1,0 +1,43 @@
+apiVersion: tekton.dev/v1beta1
+kind: Task
+metadata:
+  name: constallation-new-docker-image
+  namespace: tekton-pipelines
+spec:
+  description: >-
+    这个Task用于生成星瀚业务应用构建镜像。任务模版负责人：高伟，工号47205
+  params:
+    - name: runId
+      description: "devops流水线运行ID"
+    - name: taskId
+      description: "devops流水线任务ID"
+  steps:
+    - name: clone
+      image: 172.17.54.12:1180/tekton/git-init:v0.26.0
+      workingDir: /workspace/$(params.appName)
+      script: |
+        #!/bin/sh
+        echo "172.17.201.39  gitlab.kingdee.com">>/etc/hosts
+        git config --global --unset http.proxy
+        set -eu -o pipefail
+        CHECKOUT_DIR="./"
+        /ko-app/git-init \
+              -url "$(params.scmUrl)" \
+              -revision "$(params.branch)" \
+              -path "$CHECKOUT_DIR" \
+              -sslVerify="false"
+        commitId=`git rev-parse HEAD`
+        email=`git log --pretty=format:"%ce" -n1`
+        echo "${commitId}">../commitId.txt
+        echo "${email}">../email.txt
+    - name: pull-script
+      image: 172.17.54.12:1180/open-source/alpine/git:v2.24.3
+      workingDir: /workspace
+      script: |
+        #!/usr/bin/env ash
+        set -xe
+        ls -a
+        mkdir - p script
+        cd ./script&&git clone $(params.scriptUrl) -b $(params.scriptBranch)
+        scriptCommitId=`cd ./tekton&&git rev-parse HEAD`
+        echo "${scriptCommitId}">../scriptCommitId.txt

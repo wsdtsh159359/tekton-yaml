@@ -1,0 +1,52 @@
+apiVersion: tekton.dev/v1beta1
+kind: Task
+metadata:
+  name: custom-build-finally-task
+  namespace: custom-script-pipelines
+spec:
+  description: >-
+    这个Task用于pipeline回调！
+  params:
+    - name: runId
+      description: "devops流水线运行ID"
+    - name: taskId
+      description: "devops流水线任务ID"
+    - name: aggregateTasksStatus
+      description: "流水线状态"
+    - name: currentDayLogUrl
+      description: "当天日志地址"
+      default: "Null"
+    - name: codeSourceUrl
+      description: "代码源码包地址"
+      default: "Null"
+    - name: updateResultUrl
+      default: "Null"
+  steps:
+  - name: send-msg
+    image: 172.17.54.12:1180/tekton/yzj-notify
+    script: |
+            #!/bin/sh
+            set -xe
+            failTaskName="null"
+            failType=0
+            reason="null"
+            if [ $(params.aggregateTasksStatus) == "Failed" ]
+            then
+                state="4"
+            elif [ $(params.aggregateTasksStatus) == "Succeeded" ]
+            then
+                 state="3"
+                 echo "查看当前目录："
+            else
+                 state="5"
+            fi
+            # TODO
+            commitDate="null"
+            email="null"
+            authorName="null"
+            triggerName="null"
+            scmUrl="null"
+            branch="null"
+            phone="null"
+            paramsartifactoryUrl=""
+            python3 /var/updateBuildResultInfo.py "$(params.runId)" "$(params.taskId)" $state "$triggerName" "$scmUrl" "$branch"  "$(params.currentDayLogUrl)" "$phone"  "$paramsartifactoryUrl" $(params.codeSourceUrl) $(params.codeSourceUrl)  $commitDate $email $authorName $failTaskName $failType $reason $(params.updateResultUrl)

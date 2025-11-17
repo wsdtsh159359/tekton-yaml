@@ -1,0 +1,625 @@
+apiVersion: tekton.dev/v1beta1
+kind: Pipeline
+metadata:
+  namespace: tekton-pipelines
+  name: biz-bos-ext-build-pipeline
+spec:
+  workspaces:
+    - name: shared-workspace
+    - name: dockerconfig
+    - name: kubeconfig
+  params:
+    - name: runId
+    - name: taskId
+    - name: invokeType
+    - name: artifactoryUrl
+    - name: currentDayLogUrl
+    - name: jfrogKey
+    - name: dependcyFeatureName
+    - name: phone
+    - name: triggerName
+      description:  "触发人名称"
+    - name: buildImageVersion
+      description:  "构建镜像版本"
+    - name: cloudName
+      description:  "云名称"
+    - name: app-imsc
+    #    - name: app-ai
+    - name: app-bd
+    - name: app-bsc
+    - name: app-data
+    - name: app-drp
+    - name: app-fi
+    - name: app-hr
+    - name: app-imc
+    - name: app-macc
+    - name: app-mmc
+    - name: app-occ
+    - name: app-scm
+    - name: app-scmc
+    - name: app-ssc
+    - name: app-taxc
+    - name: app-tmc
+    - name: branch
+      description:  "分支名称"
+    - name: branchType
+      default: "hotfix_presit"
+      description:  "分支类型"
+    - name: scmUrl-imsc
+    #    - name: scmUrl-ai
+    - name: scmUrl-bd
+    - name: scmUrl-bsc
+    - name: scmUrl-data
+    - name: scmUrl-drp
+    - name: scmUrl-fi
+    - name: scmUrl-hr
+    - name: scmUrl-imc
+    - name: scmUrl-macc
+    - name: scmUrl-mmc
+    - name: scmUrl-occ
+    - name: scmUrl-scm
+    - name: scmUrl-scmc
+    - name: scmUrl-ssc
+    - name: scmUrl-taxc
+    - name: scmUrl-tmc
+    - name: buildNum
+      description:  "构建编号"
+    - name: scriptUrl
+      description:  "脚本库地址"
+    - name: scriptBranch
+      description:  "使用的脚本分支"
+  tasks:
+    - name: fetch-script
+      taskRef:
+        name: ext-pull-script
+      workspaces:
+        - name: source
+          workspace: shared-workspace
+      params:
+        - name: runId
+          value: $(params.runId)
+        - name: taskId
+          value: $(params.taskId)
+        - name: buildImageVersion
+          value: $(params.buildImageVersion)
+        - name: invokeType
+          value: $(params.invokeType)
+        - name: scriptUrl
+          value: $(params.scriptUrl)
+        - name: scriptBranch
+          value: $(params.scriptBranch)
+        - name: cloudName
+          value: $(params.cloudName)
+        - name: branch
+          value: $(params.branch)
+        - name: buildNum
+          value: $(params.buildNum)
+    - name: imsc-build
+      taskRef:
+        name: constallation-biz-bos-ext-build
+      runAfter:
+        - fetch-script
+      workspaces:
+        - name: source
+          workspace: shared-workspace
+      params:
+        - name: triggerName
+          value: $(params.triggerName)
+        - name: buildImageVersion
+          value: $(params.buildImageVersion)
+        - name: cloudName
+          value: $(params.cloudName)
+        - name: appName
+          value: $(params.app-imsc)
+        - name: branch
+          value: $(params.branch)
+        - name: scmUrl
+          value: $(params.scmUrl-imsc)
+        - name: buildNum
+          value: $(params.buildNum)
+        - name: jfrogKey
+          value: $(params.jfrogKey)
+        - name: dependcyFeatureName
+          value: $(params.dependcyFeatureName)
+    #    - name: ai-build
+    #      taskRef:
+    #        name: constallation-biz-bos-ext-build
+    #      runAfter:
+    #        - fetch-script
+    #      workspaces:
+    #        - name: source
+    #          workspace: shared-workspace
+    #      params:
+    #        - name: triggerName
+    #          value:  $(params.triggerName)
+    #        - name: buildImageVersion
+    #          value: $(params.buildImageVersion)
+    #        - name: cloudName
+    #          value: $(params.cloudName)
+    #        - name: appName
+    #          value: $(params.app-ai)
+    #        - name: branch
+    #          value: $(params.branch)
+    #        - name: scmUrl
+    #          value: $(params.scmUrl-ai)
+    #        - name: buildNum
+    #          value: $(params.buildNum)
+    #        - name: jfrogKey
+    #          value: $(params.jfrogKey)
+    #        - name: dependcyFeatureName
+    #          value: $(params.dependcyFeatureName)
+    - name: bd-build
+      taskRef:
+        name: constallation-biz-bos-ext-build
+      runAfter:
+        - fetch-script
+      workspaces:
+        - name: source
+          workspace: shared-workspace
+      params:
+        - name: triggerName
+          value:  $(params.triggerName)
+        - name: buildImageVersion
+          value: $(params.buildImageVersion)
+        - name: cloudName
+          value: $(params.cloudName)
+        - name: appName
+          value: $(params.app-bd)
+        - name: branch
+          value: $(params.branch)
+        - name: scmUrl
+          value: $(params.scmUrl-bd)
+        - name: buildNum
+          value: $(params.buildNum)
+        - name: jfrogKey
+          value: $(params.jfrogKey)
+        - name: dependcyFeatureName
+          value: $(params.dependcyFeatureName)
+    - name: bsc-build
+      taskRef:
+        name: constallation-biz-bos-ext-build
+      runAfter:
+        - fetch-script
+      workspaces:
+        - name: source
+          workspace: shared-workspace
+      params:
+        - name: triggerName
+          value:  $(params.triggerName)
+        - name: buildImageVersion
+          value: $(params.buildImageVersion)
+        - name: cloudName
+          value: $(params.cloudName)
+        - name: appName
+          value: $(params.app-bsc)
+        - name: branch
+          value: $(params.branch)
+        - name: scmUrl
+          value: $(params.scmUrl-bsc)
+        - name: buildNum
+          value: $(params.buildNum)
+        - name: jfrogKey
+          value: $(params.jfrogKey)
+        - name: dependcyFeatureName
+          value: $(params.dependcyFeatureName)
+    - name: data-build
+      taskRef:
+        name: constallation-biz-bos-ext-build
+      runAfter:
+        - fetch-script
+      workspaces:
+        - name: source
+          workspace: shared-workspace
+      params:
+        - name: triggerName
+          value:  $(params.triggerName)
+        - name: buildImageVersion
+          value: $(params.buildImageVersion)
+        - name: cloudName
+          value: $(params.cloudName)
+        - name: appName
+          value: $(params.app-data)
+        - name: branch
+          value: $(params.branch)
+        - name: scmUrl
+          value: $(params.scmUrl-data)
+        - name: buildNum
+          value: $(params.buildNum)
+        - name: jfrogKey
+          value: $(params.jfrogKey)
+        - name: dependcyFeatureName
+          value: $(params.dependcyFeatureName)
+    - name: drp-build
+      taskRef:
+        name: constallation-biz-bos-ext-build
+      runAfter:
+        - fetch-script
+      workspaces:
+        - name: source
+          workspace: shared-workspace
+      params:
+        - name: triggerName
+          value:  $(params.triggerName)
+        - name: buildImageVersion
+          value: $(params.buildImageVersion)
+        - name: cloudName
+          value: $(params.cloudName)
+        - name: appName
+          value: $(params.app-drp)
+        - name: branch
+          value: $(params.branch)
+        - name: scmUrl
+          value: $(params.scmUrl-drp)
+        - name: buildNum
+          value: $(params.buildNum)
+        - name: jfrogKey
+          value: $(params.jfrogKey)
+        - name: dependcyFeatureName
+          value: $(params.dependcyFeatureName)
+    - name: fi-build
+      taskRef:
+        name: constallation-biz-bos-ext-build
+      runAfter:
+        - fetch-script
+      workspaces:
+        - name: source
+          workspace: shared-workspace
+      params:
+        - name: triggerName
+          value:  $(params.triggerName)
+        - name: buildImageVersion
+          value: $(params.buildImageVersion)
+        - name: cloudName
+          value: $(params.cloudName)
+        - name: appName
+          value: $(params.app-fi)
+        - name: branch
+          value: $(params.branch)
+        - name: scmUrl
+          value: $(params.scmUrl-fi)
+        - name: buildNum
+          value: $(params.buildNum)
+        - name: jfrogKey
+          value: $(params.jfrogKey)
+        - name: dependcyFeatureName
+          value: $(params.dependcyFeatureName)
+    - name: hr-build
+      taskRef:
+        name: constallation-biz-bos-ext-build
+      runAfter:
+        - fetch-script
+      workspaces:
+        - name: source
+          workspace: shared-workspace
+      params:
+        - name: triggerName
+          value:  $(params.triggerName)
+        - name: buildImageVersion
+          value: $(params.buildImageVersion)
+        - name: cloudName
+          value: $(params.cloudName)
+        - name: appName
+          value: $(params.app-hr)
+        - name: branch
+          value: $(params.branch)
+        - name: scmUrl
+          value: $(params.scmUrl-hr)
+        - name: buildNum
+          value: $(params.buildNum)
+        - name: jfrogKey
+          value: $(params.jfrogKey)
+        - name: dependcyFeatureName
+          value: $(params.dependcyFeatureName)
+    - name: imc-build
+      taskRef:
+        name: constallation-biz-bos-ext-build
+      runAfter:
+        - fetch-script
+      workspaces:
+        - name: source
+          workspace: shared-workspace
+      params:
+        - name: triggerName
+          value:  $(params.triggerName)
+        - name: buildImageVersion
+          value: $(params.buildImageVersion)
+        - name: cloudName
+          value: $(params.cloudName)
+        - name: appName
+          value: $(params.app-imc)
+        - name: branch
+          value: $(params.branch)
+        - name: scmUrl
+          value: $(params.scmUrl-imc)
+        - name: buildNum
+          value: $(params.buildNum)
+        - name: jfrogKey
+          value: $(params.jfrogKey)
+        - name: dependcyFeatureName
+          value: $(params.dependcyFeatureName)
+    - name: macc-build
+      taskRef:
+        name: constallation-biz-bos-ext-build
+      runAfter:
+        - fetch-script
+      workspaces:
+        - name: source
+          workspace: shared-workspace
+      params:
+        - name: triggerName
+          value:  $(params.triggerName)
+        - name: buildImageVersion
+          value: $(params.buildImageVersion)
+        - name: cloudName
+          value: $(params.cloudName)
+        - name: appName
+          value: $(params.app-macc)
+        - name: branch
+          value: $(params.branch)
+        - name: scmUrl
+          value: $(params.scmUrl-macc)
+        - name: buildNum
+          value: $(params.buildNum)
+        - name: jfrogKey
+          value: $(params.jfrogKey)
+        - name: dependcyFeatureName
+          value: $(params.dependcyFeatureName)
+    - name: mmc-build
+      taskRef:
+        name: constallation-biz-bos-ext-build
+      runAfter:
+        - fetch-script
+      workspaces:
+        - name: source
+          workspace: shared-workspace
+      params:
+        - name: triggerName
+          value:  $(params.triggerName)
+        - name: buildImageVersion
+          value: $(params.buildImageVersion)
+        - name: cloudName
+          value: $(params.cloudName)
+        - name: appName
+          value: $(params.app-mmc)
+        - name: branch
+          value: $(params.branch)
+        - name: scmUrl
+          value: $(params.scmUrl-mmc)
+        - name: buildNum
+          value: $(params.buildNum)
+        - name: jfrogKey
+          value: $(params.jfrogKey)
+        - name: dependcyFeatureName
+          value: $(params.dependcyFeatureName)
+    - name: occ-build
+      taskRef:
+        name: constallation-biz-bos-ext-build
+      runAfter:
+        - fetch-script
+      workspaces:
+        - name: source
+          workspace: shared-workspace
+      params:
+        - name: triggerName
+          value:  $(params.triggerName)
+        - name: buildImageVersion
+          value: $(params.buildImageVersion)
+        - name: cloudName
+          value: $(params.cloudName)
+        - name: appName
+          value: $(params.app-occ)
+        - name: branch
+          value: $(params.branch)
+        - name: scmUrl
+          value: $(params.scmUrl-occ)
+        - name: buildNum
+          value: $(params.buildNum)
+        - name: jfrogKey
+          value: $(params.jfrogKey)
+        - name: dependcyFeatureName
+          value: $(params.dependcyFeatureName)
+    - name: scm-build
+      taskRef:
+        name: constallation-biz-bos-ext-build
+      runAfter:
+        - fetch-script
+      workspaces:
+        - name: source
+          workspace: shared-workspace
+      params:
+        - name: triggerName
+          value:  $(params.triggerName)
+        - name: buildImageVersion
+          value: $(params.buildImageVersion)
+        - name: cloudName
+          value: $(params.cloudName)
+        - name: appName
+          value: $(params.app-scm)
+        - name: branch
+          value: $(params.branch)
+        - name: scmUrl
+          value: $(params.scmUrl-scm)
+        - name: buildNum
+          value: $(params.buildNum)
+        - name: jfrogKey
+          value: $(params.jfrogKey)
+        - name: dependcyFeatureName
+          value: $(params.dependcyFeatureName)
+    - name: scmc-build
+      taskRef:
+        name: constallation-biz-bos-ext-build
+      runAfter:
+        - fetch-script
+      workspaces:
+        - name: source
+          workspace: shared-workspace
+      params:
+        - name: triggerName
+          value:  $(params.triggerName)
+        - name: buildImageVersion
+          value: $(params.buildImageVersion)
+        - name: cloudName
+          value: $(params.cloudName)
+        - name: appName
+          value: $(params.app-scmc)
+        - name: branch
+          value: $(params.branch)
+        - name: scmUrl
+          value: $(params.scmUrl-scmc)
+        - name: buildNum
+          value: $(params.buildNum)
+        - name: jfrogKey
+          value: $(params.jfrogKey)
+        - name: dependcyFeatureName
+          value: $(params.dependcyFeatureName)
+    - name: ssc-build
+      taskRef:
+        name: constallation-biz-bos-ext-build
+      runAfter:
+        - fetch-script
+      workspaces:
+        - name: source
+          workspace: shared-workspace
+      params:
+        - name: triggerName
+          value:  $(params.triggerName)
+        - name: buildImageVersion
+          value: $(params.buildImageVersion)
+        - name: cloudName
+          value: $(params.cloudName)
+        - name: appName
+          value: $(params.app-ssc)
+        - name: branch
+          value: $(params.branch)
+        - name: scmUrl
+          value: $(params.scmUrl-ssc)
+        - name: buildNum
+          value: $(params.buildNum)
+        - name: jfrogKey
+          value: $(params.jfrogKey)
+        - name: dependcyFeatureName
+          value: $(params.dependcyFeatureName)
+    - name: taxc-build
+      taskRef:
+        name: constallation-biz-bos-ext-build
+      runAfter:
+        - fetch-script
+      workspaces:
+        - name: source
+          workspace: shared-workspace
+      params:
+        - name: triggerName
+          value:  $(params.triggerName)
+        - name: buildImageVersion
+          value: $(params.buildImageVersion)
+        - name: cloudName
+          value: $(params.cloudName)
+        - name: appName
+          value: $(params.app-taxc)
+        - name: branch
+          value: $(params.branch)
+        - name: scmUrl
+          value: $(params.scmUrl-taxc)
+        - name: buildNum
+          value: $(params.buildNum)
+        - name: jfrogKey
+          value: $(params.jfrogKey)
+        - name: dependcyFeatureName
+          value: $(params.dependcyFeatureName)
+    - name: tmc-build
+      taskRef:
+        name: constallation-biz-bos-ext-build
+      runAfter:
+        - fetch-script
+      workspaces:
+        - name: source
+          workspace: shared-workspace
+      params:
+        - name: triggerName
+          value:  $(params.triggerName)
+        - name: buildImageVersion
+          value: $(params.buildImageVersion)
+        - name: cloudName
+          value: $(params.cloudName)
+        - name: appName
+          value: $(params.app-tmc)
+        - name: branch
+          value: $(params.branch)
+        - name: scmUrl
+          value: $(params.scmUrl-tmc)
+        - name: buildNum
+          value: $(params.buildNum)
+        - name: jfrogKey
+          value: $(params.jfrogKey)
+        - name: dependcyFeatureName
+          value: $(params.dependcyFeatureName)
+  finally:
+    - name: package
+      taskRef:
+        name: biz-bos-ext-package-and-upload-artifactory
+      workspaces:
+        - name: source
+          workspace: shared-workspace
+      params:
+        - name: runId
+          value: $(params.runId)
+        - name: taskId
+          value: $(params.taskId)
+        - name: invokeType
+          value: $(params.invokeType)
+        - name: artifactoryUrl
+          value: $(params.artifactoryUrl)
+        - name: currentDayLogUrl
+          value: $(params.currentDayLogUrl)
+        - name: phone
+          value: $(params.phone)
+        - name: triggerName
+          value: $(params.triggerName)
+        - name: buildImageVersion
+          value: $(params.buildImageVersion)
+        - name: aggregateTasksStatus
+          value: "$(tasks.status)"
+        - name: cloudName
+          value: $(params.cloudName)
+        - name: branch
+          value: $(params.branch)
+        - name: branchType
+          value: $(params.branchType)
+        - name: buildNum
+          value: $(params.buildNum)
+        - name:  fetch-script
+          value: $(tasks.fetch-script.status)
+        - name: app-imsc
+          value: $(tasks.imsc-build.status)
+        #        - name: app-ai
+        #          value: $(tasks.ai-build.status)
+        - name: app-bd
+          value: $(tasks.bd-build.status)
+        - name: app-bsc
+          value: $(tasks.bsc-build.status)
+        - name: app-data
+          value: $(tasks.data-build.status)
+        - name: app-drp
+          value: $(tasks.drp-build.status)
+        - name: app-fi
+          value: $(tasks.fi-build.status)
+        - name: app-hr
+          value: $(tasks.hr-build.status)
+        - name: app-imc
+          value: $(tasks.imc-build.status)
+        - name: app-macc
+          value: $(tasks.macc-build.status)
+        - name: app-mmc
+          value: $(tasks.mmc-build.status)
+        - name: app-occ
+          value: $(tasks.occ-build.status)
+        - name: app-scm
+          value: $(tasks.scm-build.status)
+        - name: app-scmc
+          value: $(tasks.scmc-build.status)
+        - name: app-ssc
+          value: $(tasks.ssc-build.status)
+        - name: app-taxc
+          value: $(tasks.taxc-build.status)
+        - name: app-tmc
+          value: $(tasks.tmc-build.status)

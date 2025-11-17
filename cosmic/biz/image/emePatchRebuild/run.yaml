@@ -1,0 +1,22 @@
+apiVersion: tekton.dev/v1beta1
+kind: PipelineRun
+metadata:
+  name: create-constallation-build-image-test
+  namespace: tekton-pipelines
+spec:
+  pipelineRef:
+    name: create-constallation-build-image-pipeline
+  params:
+    - name: patchVersion
+      value: 6.0.7
+    - name: IMAGE
+      value: 172.17.54.12:1180/devops/build:6.0.7
+  workspaces:
+    - name: dockerconfig
+      secret:
+        secretName: dockerconfig
+
+
+
+
+

@@ -1,0 +1,25 @@
+apiVersion: tekton.dev/v1beta1
+kind: PipelineRun
+metadata:
+   name: upload-history-build-dependency-run
+   namespace: tekton-pipelines
+spec:
+  pipelineRef:
+    name: upload-history-build-dependency-pipe
+  podTemplate:
+    nodeSelector:
+      use: build
+  params:
+    - name: patchVersion
+      value: "5.0.022"
+  workspaces:
+    - name: dockerconfig
+      secret:
+        secretName: dockerconfig
+    - name: kubeconfig
+      secret:
+        secretName: k8s-kubeconfig
+
+
+
+

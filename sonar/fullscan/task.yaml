@@ -1,0 +1,117 @@
+apiVersion: tekton.dev/v1beta1
+kind: Task
+metadata:
+  name: sonarqube-full-scanner
+  namespace: tekton-pipelines
+spec:
+  description: >-
+    这个Task用于sonar静态代码扫描。任务模版负责人：高伟，工号47205
+  params:
+    - name: SONAR_HOST_URL
+      description: SonarQube server URL
+    - name: SONAR_LOGIN
+      default: "1ff5ab5bfac37c37615c23d3cbcbb8cd04c039c6"
+      description: 登陆用户名
+    - name: SONAR_PASSWORD
+      default: "KingDee%4020%2420"
+      description: 登陆密码
+    - name: codeUrl
+      description: 源码地址
+    - name: classUrl
+      description: class文件地址
+    - name: image
+      default: "172.17.54.12:1180/devops/review:1.1"
+      description: 镜像名称
+    - name: projectKey
+      description: 项目标识
+    - name: projectName
+      description: 项目名称
+    - name: moduleName
+      description: 应用名称
+    - name: version
+      description: 项目版本
+    - name: branch
+      description: 分支名称
+    - name: exclude
+      default: ""
+      description: 排除的文件名
+    - name: buildNum
+      description: 构建编号
+    - name: sonarServerKey
+      description: sonarqube服务ID
+    - name: checkPoint
+      description: 质量门禁检查点
+    - name: productNumber
+      description: 产品编码
+    - name: pipelineRunID
+      description: 流水线运行ID
+    - name: cspTaskId
+      description: 扫描任务ID
+  steps:
+    - name: download-source-code
+      image: 172.17.54.12:1180/open-source/ubuntu:20230712
+      workingDir: /workspace/$(params.moduleName)
+      script: |
+        #!/usr/bin/env bash
+        echo "下载resource.zip文件"
+        mkdir -p /workspace/$(params.moduleName)/sonar/src
+        mkdir -p /workspace/$(params.moduleName)/sonar/classes
+        mkdir -p /workspace/$(params.moduleName)/project/code
+        cd project/code&&ls -a
+        wget -qO resource.zip $(params.codeUrl)
+        unzip  -q  ./resource.zip
+        rm -rf resource.zip||true
+        base_dir=$(ls  /workspace/$(params.moduleName)/project/code)
+        echo "base_dir:${base_dir}"
+        for i in $base_dir; do
+            if [ -d /workspace/$(params.moduleName)/project/code/$i ];then
+                key="unittest"
+                if [ $i == *$key* ];
+                then
+                    echo "单元测试包不扫描"
+                else
+                    code_dir=/workspace/$(params.moduleName)/project/code/$i
+                    if [ -d $code_dir ];then
+                        if [ -e $code_dir/src ]; then
+                            mkdir -p /workspace/$(params.moduleName)/sonar/src/$i
+                            mkdir -p /workspace/$(params.moduleName)/sonar/classes/$i
+                            if [ -e $code_dir/target ];then
+                               cp -rf $code_dir/src  /workspace/$(params.moduleName)/sonar/src/$i||true
+                               cp -rf $code_dir/target/classes /workspace/$(params.moduleName)/sonar/classes/$i||true
+                            else
+                               cp -rf $code_dir/src  /workspace/$(params.moduleName)/sonar/src/$i||true
+                               cp -rf $code_dir/build/classes /workspace/$(params.moduleName)/sonar/classes/$i||true
+                            fi
+                        fi
+                    fi
+                fi
+            fi
+        done
+    - name: scan
+      image: $(params.image)
+      workingDir: /workspace/$(params.moduleName)
+      script: |
+        #!/usr/bin/env bash
+        echo "查看当前目录文件夹"
+        ls -a
+        chmod a+x /usr/local/bin/sonar-scanner
+        # 执行扫描
+        /usr/local/bin/sonar-scanner \
+        -Dsonar.host.url=$(params.SONAR_HOST_URL) \
+        -Dsonar.login=$(params.SONAR_LOGIN) \
+        -Dsonar.projectKey=$(params.projectKey) \
+        -Dsonar.projectName=$(params.projectName) \
+        -Dsonar.projectVersion=$(params.version) \
+        -Dsonar.branch.name=$(params.branch) \
+        -Dsonar.sources=/workspace/$(params.moduleName)/sonar/src \
+        -Dsonar.java.binaries=/workspace/$(params.moduleName)/sonar/classes \
+        -Dsonar.exclusions=$(params.exclude)\
+        -Dsonar.sourceEncoding=UTF-8 \
+        -Dsonar.analysis.buildNumber=$(params.buildNum) \
+        -Dsonar.analysis.sonarNumber=$(params.sonarServerKey) \
+        -Dsonar.analysis.checkPointNumber=$(params.checkPoint) \
+        -Dsonar.analysis.version=$(params.version) \
+        -Dsonar.analysis.productNumber=$(params.productNumber) \
+        -Dsonar.analysis.moduleName=$(params.moduleName) \
+        -Dsonar.analysis.pipelineRunID=$(params.pipelineRunID) \
+        -Dsonar.analysis.cspTaskId=$(params.cspTaskId)

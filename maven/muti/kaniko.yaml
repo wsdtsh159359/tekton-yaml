@@ -1,0 +1,52 @@
+apiVersion: tekton.dev/v1beta1
+kind: Task
+metadata:
+  name: kaniko
+  namespace: tekton-pipelines
+spec:
+  params:
+  - name: IMAGE
+    description: 要构建的镜像名称.  
+  - name: DOCKERFILE
+    description: Dockerfile所在位置
+    default: ./Dockerfile
+  - name: CONTEXT
+    description: 上下文路径
+    default: ./
+  - name: EXTRA_ARGS
+    default: ""
+  - name: BUILDER_IMAGE
+    description: kaniko工具镜像
+    default: 172.17.54.12:1180/tekton/kaniko:latest  
+  workspaces:
+  - name: source
+  - name: docker
+    mountPath: /kaniko/.docker
+  results:
+  - name: IMAGE-DIGEST
+    description: Digest of the image just built.
+  steps:
+  - name: build-and-push
+    workingDir: $(workspaces.source.path)
+    image: $(params.BUILDER_IMAGE)
+    command:
+    - /kaniko/executor
+    - $(params.EXTRA_ARGS)
+    - --dockerfile=$(params.DOCKERFILE)
+    - --context=$(workspaces.source.path)/$(params.CONTEXT)
+    - --destination=$(params.IMAGE)
+    - --oci-layout-path=$(workspaces.source.path)/$(params.CONTEXT)/image-digest
+    securityContext:
+      runAsUser: 0
+  - name: write-digest
+    workingDir: $(workspaces.source.path)
+    image: 172.17.54.12:1180/tekton/imagedigestexporter:v0.11.1
+    command: ["/ko-app/imagedigestexporter"]
+    args:
+    - -images=[{"name":"$(params.IMAGE)","type":"image","url":"$(params.IMAGE)","digest":"","OutputImageDir":"$(workspaces.source.path)/$(params.CONTEXT)/image-digest"}]
+    - -terminationMessagePath=$(params.CONTEXT)/image-digested
+  - name: digest-to-results
+    workingDir: $(workspaces.source.path)
+    image: 172.17.54.12:1180/tekton/stedolan/jq:latest
+    script: |
+      cat $(params.CONTEXT)/image-digested | jq -j '.[0].value' | tee /tekton/results/IMAGE-DIGEST

@@ -1,0 +1,31 @@
+apiVersion: tekton.dev/v1beta1
+kind: PipelineRun
+metadata:
+   name: dependency-check-pipeline-run
+   namespace: dependcy-check
+spec:
+  pipelineRef:
+    name: dependency-check-pipeline
+  podTemplate:
+    nodeSelector:
+      use: build
+  params:
+    - name: reportNumber
+      value: "AAAA"
+    - name: artifact
+      value: "accessors-smart-1.2.jar,activemq-all-5.1.0.jar,aggs-matrix-stats-client-6.8.5.jar,akka-actor_2.12-2.5.21.jar,akka-protobuf_2.12-2.5.21.jar,akka-slf4j_2.12-2.5.21.jar,akka-stream_2.12-2.5.21.jar,alipay-sdk-java.jar,alipay-sdk-java-4.11.33.ALL.jar,aliyun-java-sdk-core-4.4.6.jar,aliyun-java-sdk-rds-2.3.10.jar,amqp-client-5.0.0.jar"
+  workspaces:
+    - name: trd-repo
+      subPath: trd-repo
+      persistentVolumeClaim:
+        claimName: dependency-check-client-claim
+    - name: script-repo
+      subPath: script
+      persistentVolumeClaim:
+        claimName: dependency-check-client-claim
+    - name: dockerconfig
+      secret:
+        secretName: dockerconfig
+    - name: kubeconfig
+      secret:
+        secretName: k8s-kubeconfig

@@ -1,0 +1,209 @@
+apiVersion: tekton.dev/v1beta1
+kind: Pipeline
+metadata:
+  namespace: tekton-pipelines
+  name: stars-app-build-pipeline
+spec:
+  workspaces:
+    - name: xc-dockerconfig
+    - name: kubeconfig
+    - name: shared-workspace
+  params:
+    - name: "runId"
+    - name: "taskId"
+    - name: "productNum"
+    - name: "buildType"
+    - name: "updateArtifactsUrl"
+    - name: "updateProcessUrl"
+    - name: "updateResultUrl"
+    - name: "codeSourceUrl"
+    - name: "unittestSourceUrl"
+    - name: "buildImageVersion"
+    - name: "scriptUrl"
+    - name: "scriptBranch"
+    - name: "cloudName"
+    - name: "appName"
+    - name: "branch"
+    - name: "runType"
+    - name: "scmUrl"
+    - name: "buildTime"
+    - name: "buildEnv"
+    - name: "buildNum"
+    - name: "isStartCspScan"
+    - name: "triggerName"
+      default: "pipeline"
+    - name: "currentDayLogUrl"
+      default: "Null"
+    - name: "phone"
+      default: "17299999999"
+    - name: "artifactoryUrl"
+      default: "Null"
+    - name: tagName
+      default: "null"
+    - name: metaKey
+    - name: metaValue
+    - name: metaDesc
+  tasks:
+    - name: package
+      taskRef:
+        name: stars-app-build
+      workspaces:
+        - name: xc-dockerconfig
+          workspace: xc-dockerconfig
+        - name: source
+          workspace: shared-workspace
+      params:
+        - name: runId
+          value: $(params.runId)
+        - name: taskId
+          value: $(params.taskId)
+        - name: "productNum"
+          value: $(params.productNum)
+        - name: "buildType"
+          value: $(params.buildType)
+        - name: "updateArtifactsUrl"
+          value: $(params.updateArtifactsUrl)
+        - name: "updateProcessUrl"
+          value: $(params.updateProcessUrl)
+        - name: "updateResultUrl"
+          value: $(params.updateResultUrl)
+        - name: "codeSourceUrl"
+          value: $(params.codeSourceUrl)
+        - name: "unittestSourceUrl"
+          value: $(params.unittestSourceUrl)
+        - name: "buildImageVersion"
+          value: $(params.buildImageVersion)
+        - name: "scriptUrl"
+          value: $(params.scriptUrl)
+        - name: "scriptBranch"
+          value: $(params.scriptBranch)
+        - name: "cloudName"
+          value: $(params.cloudName)
+        - name: "appName"
+          value: $(params.appName)
+        - name: "branch"
+          value: $(params.branch)
+        - name: "runType"
+          value: $(params.runType)
+        - name: "scmUrl"
+          value: $(params.scmUrl)
+        - name: "buildNum"
+          value: $(params.buildNum)
+        - name: "buildTime"
+          value: $(params.buildTime)
+        - name: "buildEnv"
+          value: $(params.buildEnv)
+        - name: "isStartCspScan"
+          value: $(params.isStartCspScan)
+    - name: push-docker-image
+      taskRef:
+        name: stars-app-kaniko
+      runAfter:
+        - package
+      workspaces:
+        - name: source
+          workspace: shared-workspace
+        - name: docker
+          workspace: xc-dockerconfig
+      params:
+        - name: DOCKERFILE
+          value: $(workspaces.source.path)/$(params.cloudName)-$(params.appName)/$(params.branch)/$(params.buildNum)/dockerBuildDir/Dockerfile
+        - name: IMAGE
+          value: $(tasks.package.results.appImageName)
+        - name: CONTEXT
+          value: $(params.cloudName)-$(params.appName)/$(params.branch)/$(params.buildNum)/dockerBuildDir/
+        - name: EXTRA_ARGS
+          value: "--build-arg=BOSVER=$(tasks.package.results.bosVersion)"
+        - name: BUILDER_IMAGE
+          value: 172.17.54.12:1180/tekton/kaniko:latest
+    - name: upload-trace-server
+      runAfter:
+        - push-docker-image
+      workspaces:
+        - name: source
+          workspace: shared-workspace
+      taskRef:
+        name: xk-upload-trace
+      params:
+        - name: cloudName
+          value: $(params.cloudName)
+        - name: appName
+          value: $(params.appName)
+        - name: buildNum
+          value: $(params.buildNum)
+        - name: appImageName
+          value: $(tasks.package.results.appImageName)
+        - name: branch
+          value: $(params.branch)
+        - name: tagName
+          value: $(params.tagName)
+        - name: longCommitId
+          value: $(tasks.package.results.longCommitId)
+        - name: triggerName
+          value: $(params.triggerName)
+        - name: metaKey
+          value: $(params.metaKey)
+        - name: metaValue
+          value: $(params.metaValue)
+        - name: metaDesc
+          value: $(params.metaDesc)
+        - name: digest
+          value: $(tasks.push-docker-image.results.IMAGE-DIGEST)
+        - name: scmUrl
+          value: $(params.scmUrl)
+        - name: dmArtifactsPath
+          value: $(tasks.package.results.dmArtifactsPath)
+  finally:
+    - name: notify
+      taskRef:
+        name: notify
+      workspaces:
+        - name: source
+          workspace: shared-workspace
+      params:
+        - name: runId
+          value: $(params.runId)
+        - name: taskId
+          value: $(params.taskId)
+        - name: aggregateTasksStatus
+          value: "$(tasks.status)"
+        - name: fetch-code
+          value: "Succeeded"
+        - name: package
+          value: $(tasks.package.status)
+        - name: triggerName
+          value: $(params.triggerName)
+        - name: scmUrl
+          value: $(params.scmUrl)
+        - name: branch
+          value: $(params.branch)
+        - name: artifactoryUrl
+          value: $(params.artifactoryUrl)
+        - name: currentDayLogUrl
+          value: $(params.currentDayLogUrl)
+        - name: phone
+          value: $(params.phone)
+        - name: cloudName
+          value: $(params.cloudName)
+        - name: appName
+          value: $(params.appName)
+        - name: buildNum
+          value: $(params.buildNum)
+        - name: codeSourceUrl
+          value: $(params.codeSourceUrl)
+        - name: unittestSourceUrl
+          value: $(params.unittestSourceUrl)
+        - name: commitId
+          value: "Null"
+        - name: commitDate
+          value: "Null"
+        - name: email
+          value: "Null"
+        - name: authorName
+          value: "Null"
+        - name: updateResultUrl
+          value: $(params.updateResultUrl)
+
+
+
+

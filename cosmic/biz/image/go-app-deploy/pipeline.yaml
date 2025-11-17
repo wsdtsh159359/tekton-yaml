@@ -1,0 +1,30 @@
+apiVersion: tekton.dev/v1beta1
+kind: Pipeline
+metadata:
+  namespace: tekton-pipelines
+  name: go-app-pipeline
+spec:
+  workspaces:
+    - name: go-path
+    - name: dockerconfig
+  params:
+    - name: branch
+    - name: scmUrl
+    - name: IMAGE
+  tasks:
+    - name: run-build
+      workspaces:
+        - name: go-dependcy
+          workspace: go-path
+        - name: docker
+          workspace: dockerconfig
+      taskRef:
+        name: go-app-build-and-deploy
+      params:
+        - name: branch
+          value: $(params.branch)
+        - name: scmUrl
+          value: $(params.scmUrl)
+        - name: IMAGE
+          value: $(params.IMAGE)
+

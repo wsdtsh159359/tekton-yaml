@@ -1,0 +1,43 @@
+apiVersion: tekton.dev/v1beta1
+kind: Task
+metadata:
+  name: translatability-check
+  namespace: tekton-pipelines
+spec:
+  description: >-
+    这个Task用于可翻译性检查服务检查。任务模版负责人：高伟，工号47205
+  params:
+    - name: scmUrl
+      description: "源码库地址"
+    - name: scmType
+      description: "源码库类型"
+    - name: domainName
+      description:  "领域名称"
+    - name: cloudName
+      description:  "云名称"
+    - name: appName
+      description:  "应用名称"
+    - name: branchName
+      description:  "分支名称"
+    - name: operator
+      description:  "操作人"
+    - name: commitId
+      description:  "构建ID"
+    - name: buildId
+      description:  "构建编号"
+  steps:
+    - name: invoke-translatability-server
+      image: 172.17.54.12:1180/tekton/python:383-trace
+      workingDir: $(workspaces.source.path)/$(params.cloudName)-$(params.appName)/$(params.branch)/$(params.buildNum)
+      timeout: 15s
+      resources:
+        requests:
+          memory: 1Gi
+          cpu: 200m
+        limits:
+          memory: 1Gi
+          cpu: 200m
+      script: |
+        #!/bin/sh
+        set -xe
+        python3 ./tekton/cosmic/common/invokeHardCodeServer.py $(params.scmUrl) $(params.scmType) $(params.domainName) $(params.cloudName)  $(params.appName) $(params.branchName) $(params.operator) $(params.commitId) $(params.buildId)

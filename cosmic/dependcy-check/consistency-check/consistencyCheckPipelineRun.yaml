@@ -1,0 +1,48 @@
+apiVersion: tekton.dev/v1beta1
+kind: PipelineRun
+metadata:
+   name: consistency-check-pipeline-run
+   namespace: dependcy-check
+spec:
+  serviceAccountName: gitlab-service-count-dc
+  pipelineRef:
+    name: consistency-check-pipeline
+  podTemplate:
+    nodeSelector:
+      use: build
+  params:
+     - name: dlType
+       value: "develop"
+     - name: dependcyFeatureName
+       value: "patchother"
+     - name: cloudName
+       value: "devops"
+     - name: appName
+       value: "dcs"
+     - name: productNum
+       value: "111"
+     - name: scmUrl
+       value: "http://gitlab.kingdee.com/devops/trace.git"
+     - name: branch
+       value: "develop"
+     - name: buildNum
+       value: "123"
+     - name: jfrogKey
+       value: "other"
+     - name: packageType
+       value: "all"
+     - name: commitId
+       value: "1234"
+     - name: buildImageVersion
+       value: "4.0.020"
+  workspaces:
+    - name: source
+      subPath: consistency-check
+      persistentVolumeClaim:
+        claimName: dependency-check-client-claim
+    - name: dockerconfig
+      secret:
+        secretName: dockerconfig
+    - name: kubeconfig
+      secret:
+        secretName: k8s-kubeconfig

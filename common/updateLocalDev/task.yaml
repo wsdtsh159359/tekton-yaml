@@ -1,0 +1,162 @@
+apiVersion: tekton.dev/v1beta1
+kind: Task
+metadata:
+  name: update-local-dev-task
+  namespace: tekton-pipelines
+spec:
+  description: >-
+    这个Task用于苍穹星瀚更新本地开发环境依赖包。任务模版负责人：高伟，工号47205
+  params:
+    - name: domainName
+    - name: featureName
+    - name: serviceUrl
+    - name: bosCurrentVersion
+  steps:
+  - name: query-constallation-newest-version
+    image: 172.17.54.12:1180/devops/jfrog-cli:20241220
+    workingDir: /workspace
+    script: |
+      #!/bin/sh
+      set -x
+      /usr/local/jfrog rt dl "constallation-patch/patch_version.yaml" "/workspace/" --server-id="patch"
+  - name: invoke-release-interface
+    image: 172.17.54.12:1180/open-source/ubuntu:20230713
+    workingDir: /workspace
+    script: |
+      #!/bin/sh
+      set -x
+      echo "更新构建服务依赖版本"
+      echo "当前领域:$(params.domainName)"
+      echo "当前featureName:$(params.featureName)"
+      imageVersion=`cat patch_version.yaml`
+      result=$(echo ${imageVersion#*:})
+      currentBuildImageVersion=$(echo "${result}" | tr -d ' ')
+      curl -X POST "$(params.serviceUrl)/build-metadata/cosmicDependency/version/update" -H "accept: */*" -H "Content-Type: application/json" -d "{ \"buildImageVersion\": \"${currentBuildImageVersion}\", \"domainName\": \"$(params.domainName)\", \"featureName\": \"$(params.featureName)\"}"
+  - name: download-constallation-setup
+    image: 172.17.54.12:1180/devops/jfrog-cli:20241220
+    workingDir: /workspace
+    script: |
+      #!/bin/sh
+      set -x
+      echo "开始下载星瀚安装包"
+      imageVersion=`cat patch_version.yaml`
+      result=$(echo ${imageVersion#*:})
+      currentBuildImageVersion=$(echo "${result}" | tr -d ' ')
+      echo "当前最新版本镜像:${currentBuildImageVersion}"
+      /usr/local/jfrog rt dl "constallation-patch/${currentBuildImageVersion}/setup/*.zip" "/workspace/" --flat=true --explode=true --server-id="patch"
+  - name: download-cosmic-patch
+    image: 172.17.54.12:1180/devops/jfrog-cli:20241220
+    workingDir: /workspace/cosmic-patch/cosmic-package/
+    script: |
+      #!/bin/sh
+      set -x
+      echo "开始下载苍穹补丁"
+      imageVersion=`cat /workspace/patch_version.yaml`
+      result=$(echo ${imageVersion#*:})
+      currentBuildImageVersion=$(echo "${result}" | tr -d ' ')
+      echo "当前最新版本镜像:${currentBuildImageVersion}"
+      #/usr/local/jfrog rt dl "constallation-patch/$(params.bosCurrentVersion)/setup/*.zip" "/workspace/cosmic-patch/cosmic-package/" --flat=true --explode=true --server-id="patch"
+      /usr/local/jfrog rt dl "constallation-patch/${currentBuildImageVersion}/setup/*.zip" "/workspace/cosmic-patch/cosmic-package/" --flat=true --explode=true --server-id="patch"
+  - name: polymerization-constallation-jar
+    image: 172.17.54.12:1180/devops/build:3.2.1
+    workingDir: /workspace
+    script: |
+      #!/bin/sh
+      set -xe
+      echo "开始上传jar包"
+      mkdir -p zip/biz
+      mkdir -p lib/biz
+      #rm -rf bos-setup/apppackage/trd/trd-legacy.zip||true
+      unzip biz-setup/apppackage/biz/\*.zip -d zip/biz/
+      mv  bos-setup/dockerfiles/static-file-service/webapp /workspace/
+      find  -L zip/biz/ -name "*.jar" -exec mv {} lib/biz \;
+      cd  /workspace/webapp/&& rm -rf .svn .git&&find ./ | grep __MACOSX | xargs rm -rf||true
+  - name: polymerization-cosmic-jar
+    image: 172.17.54.12:1180/devops/build:3.2.1
+    workingDir: /workspace/cosmic-patch
+    script: |
+      #!/usr/bin/env bash
+      set -xe  
+      path=/workspace/cosmic-patch
+      echo "查看当前目录文件:"
+      ls $path/cosmic-package
+      version=$(params.bosCurrentVersion)
+      if [ -z "$path" ]; then
+          echo "Usage: $0 path"
+          exit 1
+      fi
+      workdir=$path/cosmic-package
+      mkdir -p $workdir
+      #unzip $path/${version}.zip -d $workdir
+      mkdir -p $workdir/tmpZipFiles/zip
+      mkdir -p $workdir/tmpJarZip/bos
+      mkdir -p $workdir/tmpJarZip/trd
+      cd $workdir
+      find . -type f -print0 | while IFS= read -r -d ''; do
+          file="$REPLY"
+          echo "Filename: $file"
+          if [ "${file##*.}"x = "zip"x ] && [[ $file != *"webapp/download/topwaycertificate-pin.zip"* ]]; then
+             echo "开始处理zip文件"
+             unzip $file -d  $workdir/tmpZipFiles/zip/
+             if [ -d "$workdir/tmpZipFiles/zip/jar/bos" ];then
+                echo "开始移动bos的zip包"
+                mv $workdir/tmpZipFiles/zip/jar/bos/*.zip $workdir/tmpJarZip/bos
+             fi
+             if [ -d "$workdir/tmpZipFiles/zip/jar/trd" ];then
+                echo "开始移动trd的zip包"
+                mv $workdir/tmpZipFiles/zip/jar/trd/*.zip $workdir/tmpJarZip/trd
+             fi
+             # 清空临时目录
+             rm -rf $workdir/tmpZipFiles/zip/*
+             echo "清理文件夹完成"
+          fi
+      done
+      mv ./bos-setup/apppackage/bos/*.zip $workdir/tmpJarZip/bos
+      mv ./bos-setup/apppackage/trd/*.zip $workdir/tmpJarZip/trd
+      mkdir -p $workdir/jar/bos
+      mkdir -p $workdir/jar/trd
+      unzip $workdir/tmpJarZip/bos/\*.zip -d $workdir/jar/bos
+      unzip $workdir/tmpJarZip/trd/\*.zip -d $workdir/jar/trd
+      rm -rf $workdir/jar/trd/trd-legacy*||true
+      mkdir -p /workspace/lib/bos
+      find  -L $workdir/jar/bos/ -name "*.jar" -exec mv {} /workspace/lib/bos \;
+      mkdir -p /workspace/lib/trd
+      find  -L $workdir/jar/trd/ -name "*.jar" -exec mv {} /workspace/lib/trd \;
+  - name: upload-to-jfrog
+    image: 172.17.54.12:1180/devops/jfrog-cli:20241220
+    workingDir: /workspace
+    script: |
+      #!/bin/sh
+      set -xe
+      echo "开始清理旧包"
+      if [  "$(params.domainName)" == "bos" ]; then
+          type="bos"
+      else
+          type="biz"
+      fi
+      /usr/local/jfrog rt del "cosmic-build-dependencies/$(params.featureName)/share/${type}-build/${type}-dev-env/mservice/lib/biz/"  --server-id=$(params.domainName) --quiet
+      /usr/local/jfrog rt del "cosmic-build-dependencies/$(params.featureName)/share/${type}-build/${type}-dev-env/mservice/lib/bos/"  --server-id=$(params.domainName) --quiet
+      /usr/local/jfrog rt del "cosmic-build-dependencies/$(params.featureName)/share/${type}-build/${type}-dev-env/mservice/lib/trd/"  --server-id=$(params.domainName) --quiet
+      /usr/local/jfrog rt del "cosmic-build-dependencies/$(params.featureName)/share/biz-build/biz-dev-env/mservice/webapp/"  --server-id=$(params.domainName) --quiet
+      echo "开始上传jar包"
+      /usr/local/jfrog rt u "/workspace/lib/biz/" "cosmic-build-dependencies/$(params.featureName)/share/${type}-build/${type}-dev-env/mservice/lib/biz/" --flat=true --explode=false --server-id="$(params.domainName)" --quiet
+      /usr/local/jfrog rt u "/workspace/lib/bos/" "cosmic-build-dependencies/$(params.featureName)/share/${type}-build/${type}-dev-env/mservice/lib/bos/" --flat=true --explode=false --server-id="$(params.domainName)" --quiet
+      /usr/local/jfrog rt u "/workspace/lib/trd/" "cosmic-build-dependencies/$(params.featureName)/share/${type}-build/${type}-dev-env/mservice/lib/trd/" --flat=true --explode=false --server-id="$(params.domainName)" --quiet
+      echo "开始上传前端包"
+      /usr/local/jfrog rt u "webapp/" "cosmic-build-dependencies/$(params.featureName)/share/biz-build/biz-dev-env/mservice/" --flat=false --explode=false --server-id="$(params.domainName)" --quiet
+  - name: upload-sdkbuild-unittest-jar
+    image: 172.17.54.12:1180/devops/jfrog-cli:20241220
+    workingDir: /workspace
+    script: |
+      #!/bin/sh
+      set -xe
+      if [  "$(params.domainName)" == "bos" ]; then
+          type="bos"
+      else
+          type="biz"
+      fi
+      echo "开始下载skd-build和单元测试jar包"
+      /usr/local/jfrog rt dl "/cosmic-build-dependencies/sdkbuild_unittest/bos-unit*.jar" "/workspace/" --quiet=true --recursive=true --server-id="bos"
+      /usr/local/jfrog rt dl "/cosmic-build-dependencies/sdkbuild_unittest/sdk-builder*.jar" "/workspace/" --quiet=true --recursive=true --server-id="bos"
+      echo "开始上传skd-build和单元测试jar包"
+      /usr/local/jfrog rt u "/workspace/sdkbuild_unittest/*.jar" "cosmic-build-dependencies/$(params.featureName)/share/${type}-build/${type}-dev-env/mservice/lib/bos/" --flat=true --explode=false --server-id="$(params.domainName)" --quiet

@@ -1,0 +1,86 @@
+apiVersion: tekton.dev/v1beta1
+kind: Task
+metadata:
+  name: go-app-build-and-deploy
+  namespace: tekton-pipelines
+spec:
+  description: >-
+    这个任务是为cicd-go-api应用部署更新
+  workspaces:
+    - name: go-dependcy
+      optional: true
+      mountPath: /go/src/
+    - name: docker
+      mountPath: /kaniko/.docker
+  params:
+  - name: branch
+  - name: scmUrl
+  - name: IMAGE
+    description: 要构建的镜像名称.
+  - name: DOCKERFILE
+    description: Dockerfile所在位置
+    default: ./Dockerfile
+  - name: CONTEXT
+    description: 上下文路径
+    default: ./
+  - name: EXTRA_ARGS
+    default: ""
+  steps:
+    - name: fetch-code
+      image: 172.17.54.12:1180/tekton/git-init:v0.26.0
+      workingDir: /workspace/code/
+      script: |
+        #!/bin/sh
+        set -x
+        echo "开始下载代码"
+        echo "172.17.201.39  gitlab.kingdee.com">>/etc/hosts
+        git config --global --unset http.proxy
+        set -eu -o pipefail
+        CHECKOUT_DIR="./"
+        /ko-app/git-init \
+              -url "$(params.scmUrl)" \
+              -revision "$(params.branch)" \
+              -path "$CHECKOUT_DIR" \
+              -sslVerify="false"
+    - name: build
+      image: 172.17.54.12:1180/devops/golang:1.20-alpine
+      workingDir: /workspace/code/
+      script: |
+        #!/bin/sh
+        set -x
+        go env -w GO111MODULE=on
+        go env -w GOPROXY=http://172.17.52.48:8081/repository/go-group/
+        go env -w GOSUMDB=off
+        go env -w GOMODCACHE=/go/src/
+        #go env
+        # go mod tidy -go=1.20
+        CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o ./cicd-go-api main.go
+        echo "查看编译后的包"
+        ls -a
+    - name: push-image
+      image: 172.17.54.12:1180/tekton/kaniko:latest
+      workingDir: /workspace/code/
+      command:
+        - /kaniko/executor
+        - $(params.EXTRA_ARGS)
+        - --dockerfile=$(params.DOCKERFILE)
+        - --context=$(params.CONTEXT)
+        - --destination=$(params.IMAGE)
+    - name: update-yaml
+      image: 172.17.54.12:1180/open-source/alpine:latest
+      command: [ "sed" ]
+      args:
+        - "-i"
+        - "-e"
+        - "s;__IMAGE__;$(params.IMAGE);g"
+        - "/workspace/code/resources/deploy/deploy.yaml"
+    - name: run-kubectl
+      image: 172.17.54.12:1180/tekton/lachlanevenson/k8s-kubectl
+      command: [ "kubectl" ]
+      args:
+        - "apply"
+        - "-f"
+        - "/workspace/code/resources/deploy/deploy.yaml"
+        
+        
+        

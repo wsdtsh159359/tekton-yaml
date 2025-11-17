@@ -1,0 +1,161 @@
+apiVersion: tekton.dev/v1beta1
+kind: Task
+metadata:
+  name: cosmic-trd-app-build
+  namespace: tekton-pipelines
+spec:
+  description: >-
+    这个Task用于苍穹平台三方包应用构建，包括java代码。任务模版负责人：高伟，工号47205
+  results:
+    - name: commitDate
+      description: 提交时间
+    - name: email
+      description: 提交邮箱
+    - name: authorName
+      description: 提交人名称
+  workspaces:
+    - name: mvn
+      mountPath: /home/jenkins/repository
+  params:
+    - name: runId
+      description: "devops流水线运行ID"
+    - name: taskId
+      description: "devops流水线任务ID"
+    - name: invokeType
+    - name: packageType
+      description: "打包类型:all/app/datamodel"
+    - name: includeUnittest
+      description: "是否需要单元测试打包"
+    - name: unittestpackageType
+      description: "单元测试打包类型"
+    - name: includeDemo
+      description: "是否需要Demo打"
+    - name: webappScope
+      default: "false"
+      description: "webapp打包参数"
+    - name: buildTime
+      description: "构建开始时间yyyy-MM-ss HH:mm:ss"
+    - name: triggerName
+      description: "触发人名称"
+      default: "cicd"
+    - name: uploadPath
+      description: "上传路径"
+    - name: artifactoryUrl
+      description: "制品地址"
+    - name: buildImageVersion
+      description:  "构建版本号"
+    - name: scriptUrl
+      description:  "脚本库地址"
+    - name: scriptBranch
+      description:  "使用的脚本分支"
+    - name: cloudName
+      description:  "云名称"
+    - name: appName
+      description:  "应用名称"
+    - name: sql_build_version
+      description:  "sql版本"
+    - name: branch
+      description:  "分支名称"
+    - name: scmUrl
+      description:  "源码库地址"
+    - name: buildNum
+      description:  "构建编号"
+    - name: jfrogKey
+      description:  "制品库标识"
+    - name: updateProcessUrl
+      description:  "构建服务接口地址，告诉构建服务tekton已经启动"
+    - name: updateArtifactsUrl
+      description:  "构建服务接口地址，更新构建服务制品zip信息"
+    - name: buildType
+      description: "构建类型build/review"
+    - name: productNum
+      description: "产品编码"
+    - name: dlType
+      description: "下载依赖类型develop/hotfix"
+    - name: dependcyFeatureName
+      description: "下载依赖feature名称:devfi/patchfi/feature_sit....."
+    - name: mvnEnv
+      description: "mvn编译环境变量"
+    - name: isStartCspScan
+      description: "是否开启CSP扫描"
+    - name: isTestEnv
+      description: "是否开发测试环境"
+  steps:
+  - name: clone
+    image: 172.17.54.12:1180/tekton/git-init:1.5
+    workingDir: /workspace/$(params.appName)
+    command: [ "/tmp/run.sh" ]
+    args:
+      - "/workspace/$(params.appName)"
+      - "$(params.scmUrl)"
+      - "$(params.branch)"
+  - name: update-build-process-info
+    image: 172.17.54.12:1180/tekton/python:20220926.02
+    workingDir: /workspace
+    command: [ "/tmp/run.sh" ]
+    args:
+      - "$(params.runId)"
+      - "$(params.taskId)"
+      - "$(params.buildNum)"
+      - "$(params.buildImageVersion)"
+      - "$(params.scriptUrl)"
+      - "$(params.scriptBranch)"
+      - "$(params.invokeType)"
+      - "$(params.updateProcessUrl)"
+  - name: app-build
+    #image: 172.17.54.12:1180/devops/cosmic-trd-build:20230419
+    image: 172.17.54.12:1180/devops/cosmic-trd-build:2023050703
+    workingDir: /workspace/$(params.appName)
+    command: [ "/tmp/run.sh" ]
+    args:
+      - "/workspace/$(params.appName)"
+      - "$(params.mvnEnv)"
+      - "$(params.cloudName)"
+      - "$(params.appName)"
+  - name: upload-artifacts-zip
+    image: 172.17.54.12:1180/devops/upload-artifacts-zip:20240226
+    workingDir: /workspace/$(params.appName)
+    command: [ "/tmp/uploadZip.sh" ]
+    args:
+      - "$(params.uploadPath)"
+      - "$(params.buildType)"
+      - "$(params.packageType)"
+      - "$(params.buildNum)"
+      - "$(params.jfrogKey)"
+      - "$(params.cloudName)"
+      - "source"
+  - name: update-artifacts-info
+    image: 172.17.54.12:1180/tekton/update-artifacts-info:20230412
+    workingDir: /workspace/$(params.appName)
+    command: [ "/tmp/run.sh" ]
+    args:
+      - "$(params.buildType)"
+      - "$(params.runId)"
+      - "$(params.taskId)"
+      - "$(params.buildNum)"
+      - "$(params.appName)"
+      - "$(params.artifactoryUrl)"
+      - "$(params.updateArtifactsUrl)"
+  - name: upload-trace-server
+    image: 172.17.54.12:1180/tekton/upload-trace-server:trd2
+    workingDir: /workspace/$(params.appName)
+    command: [ "/tmp/run.sh" ]
+    args:
+      - "$(params.buildType)"
+      - "$(params.cloudName)"
+      - "$(params.appName)"
+      - "$(params.packageType)"
+      - "1.x"
+      - "$(params.branch)"
+      - "$(params.buildNum)"
+      - "$(params.scmUrl)"
+      - "$(params.artifactoryUrl)"
+      - "$(params.triggerName)"
+      - "$(params.buildTime)"
+      - "$(params.buildImageVersion)"
+      - "$(params.jfrogKey)"
+      - "$(params.buildImageVersion)"
+      - "$(params.dlType)"
+      - "$(params.dependcyFeatureName)"
+      - "$(params.productNum)"
+      - "false"

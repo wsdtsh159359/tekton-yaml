@@ -1,0 +1,109 @@
+apiVersion: tekton.dev/v1beta1
+kind: PipelineRun
+metadata:
+  name:  biz-bos-ext-run
+  namespace: tekton-pipelines
+spec:
+  pipelineRef:
+    name:  biz-bos-ext-build-pipeline
+  podTemplate:
+    nodeSelector:
+      use: build
+  params:
+    - name: triggerName
+      value:  "高伟"
+    - name: buildImageVersion
+      value:  "4.0.020"
+    - name: cloudName
+      value:  "biz-bos-ext"
+    #    - name: app-ai
+    #      value:  "ai"
+    - name: app-bd
+      value:  "bd"
+    - name: app-bsc
+      value:  "bsc"
+    - name: app-data
+      value:  "data"
+    - name: app-drp
+      value:  "drp"
+    - name: app-fi
+      value:  "fi"
+    - name: app-hr
+      value:  "hr"
+    - name: app-imc
+      value:  "imc"
+    - name: app-isc
+      value:  "isc"
+    - name: app-macc
+      value:  "macc"
+    - name: app-mmc
+      value:  "mmc"
+    - name: app-occ
+      value:  "occ"
+    - name: app-scm
+      value:  "scm"
+    - name: app-scmc
+      value:  "scmc"
+    - name: app-ssc
+      value:  "ssc"
+    - name: app-taxc
+      value:  "taxc"
+    - name: app-tmc
+      value:  "tmc"
+    - name: branch
+      value:  "patch"
+    #    - name: scmUrl-ai
+    #      value:  "http://gitlab.kingdee.com/biz-bos-ext/ai.git"
+    - name: scmUrl-bd
+      value:  "http://gitlab.kingdee.com/biz-bos-ext/bd.git"
+    - name: scmUrl-bsc
+      value: "http://gitlab.kingdee.com/biz-bos-ext/bsc.git"
+    - name: scmUrl-data
+      value: "http://gitlab.kingdee.com/biz-bos-ext/data.git"
+    - name: scmUrl-drp
+      value: "http://gitlab.kingdee.com/biz-bos-ext/drp.git"
+    - name: scmUrl-fi
+      value: "http://gitlab.kingdee.com/biz-bos-ext/fi.git"
+    - name: scmUrl-hr
+      value: "http://gitlab.kingdee.com/biz-bos-ext/hr.git"
+    - name: scmUrl-imc
+      value: "http://gitlab.kingdee.com/biz-bos-ext/imc.git"
+    - name: scmUrl-isc
+      value: "http://gitlab.kingdee.com/biz-bos-ext/isc.git"
+    - name: scmUrl-macc
+      value: "http://gitlab.kingdee.com/biz-bos-ext/macc.git"
+    - name: scmUrl-mmc
+      value: "http://gitlab.kingdee.com/biz-bos-ext/mmc.git"
+    - name: scmUrl-occ
+      value: "http://gitlab.kingdee.com/biz-bos-ext/occ.git"
+    - name: scmUrl-scm
+      value: "http://gitlab.kingdee.com/biz-bos-ext/scm.git"
+    - name: scmUrl-scmc
+      value: "http://gitlab.kingdee.com/biz-bos-ext/scmc.git"
+    - name: scmUrl-ssc
+      value: "http://gitlab.kingdee.com/biz-bos-ext/ssc.git"
+    - name: scmUrl-taxc
+      value: "http://gitlab.kingdee.com/biz-bos-ext/taxc.git"
+    - name: scmUrl-tmc
+      value: "http://gitlab.kingdee.com/biz-bos-ext/tmc.git"
+    - name: buildNum
+      value:  "456"
+    - name: scriptUrl
+      value: "http://gitlab.kingdee.com/cicd/tekton.git"
+    - name: scriptBranch
+      value: "develop"
+  workspaces:
+    - name: shared-workspace
+      subPath: source
+      persistentVolumeClaim:
+        claimName: cosmic-source-claim
+    - name: dockerconfig
+      secret:
+        secretName: dockerconfig
+    - name: kubeconfig
+      secret:
+        secretName: k8s-kubeconfig
+
+
+
+

@@ -1,0 +1,31 @@
+apiVersion: tekton.dev/v1beta1
+kind: PipelineRun
+metadata:
+  name: go-app-pipeline-test
+  namespace: tekton-pipelines
+spec:
+  workspaces:
+    - name: go-path
+      persistentVolumeClaim:
+        claimName: go-build-claim
+    - name: dockerconfig
+      secret:
+        secretName: dockerconfig
+  podTemplate:
+    nodeSelector:
+           use: "build"
+    schedulerName: "crane-scheduler"
+  pipelineRef:
+    name: go-app-pipeline
+  params:
+    - name: branch
+      value: master
+    - name: scmUrl
+      value: http://gitlab.kingdee.com/cicd/cicd-go-api.git
+    - name: IMAGE
+      value: 172.17.54.12:1180/devops/cicdgoapi:2024040307
+
+
+
+
+

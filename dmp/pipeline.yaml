@@ -1,0 +1,90 @@
+apiVersion: tekton.dev/v1beta1
+kind: Pipeline
+metadata:
+  namespace: tekton-pipelines
+  name: rm-build-pipeline
+spec:
+  workspaces:
+    - name: git-basic-auth
+    - name: dockerconfig
+    - name: kubeconfig
+  params:
+    - name: cloudName
+      description: "云名称"
+    - name: appName
+      description: "应用名称"
+    - name: customControlName
+      description: "自定义控件名称"
+    - name: customControlAppName
+      description: "自定义控件所属应用名称"
+    - name: runId
+    - name: taskId
+    - name: triggerName
+    - name: scmUrl
+    - name: branch
+    - name: artifactoryUrl
+    - name: currentDayLogUrl
+    - name: phone
+    - name: buildNum
+    - name: codeSourceUrl
+    - name: unittestSourceUrl
+    - name: updateResultUrl
+  tasks:
+    - name: package
+      taskRef:
+        name: rm-front-build-task
+      workspaces:
+        - name: git-push-auth
+          workspace: git-basic-auth
+      params:
+        - name: cloudName
+          value: $(params.cloudName)
+        - name: appName
+          value: $(params.appName)
+        - name: customControlName
+          value: $(params.customControlName)
+        - name: customControlAppName
+          value: $(params.customControlAppName)
+  finally:
+    - name: notify
+      taskRef:
+        name: yzj-notify
+      params:
+        - name: runId
+          value: $(params.runId)
+        - name: taskId
+          value: $(params.taskId)
+        - name: aggregateTasksStatus
+          value: "$(tasks.status)"
+        - name: package
+          value: $(tasks.package.status)
+        - name: triggerName
+          value: $(params.triggerName)
+        - name: scmUrl
+          value: $(params.scmUrl)
+        - name: branch
+          value: $(params.branch)
+        - name: artifactoryUrl
+          value: $(params.artifactoryUrl)
+        - name: currentDayLogUrl
+          value: $(params.currentDayLogUrl)
+        - name: phone
+          value: $(params.phone)
+        - name: cloudName
+          value: $(params.cloudName)
+        - name: appName
+          value: $(params.appName)
+        - name: buildNum
+          value: $(params.buildNum)
+        - name: codeSourceUrl
+          value: $(params.codeSourceUrl)
+        - name: unittestSourceUrl
+          value: $(params.unittestSourceUrl)
+        - name: updateResultUrl
+          value: $(params.updateResultUrl)
+
+
+
+
+
+

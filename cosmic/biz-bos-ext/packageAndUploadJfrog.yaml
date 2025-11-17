@@ -1,0 +1,386 @@
+apiVersion: tekton.dev/v1beta1
+kind: Task
+metadata:
+  name: biz-bos-ext-package-and-upload-artifactory
+  namespace: tekton-pipelines
+spec:
+  description: >-
+    这个Task用于biz-bos-ext应用打包和上传制品库。任务模版负责人：高伟，工号47205
+  workspaces:
+    - name: source
+  params:
+    - name: runId
+    - name: taskId
+    - name: invokeType
+    - name: artifactoryUrl
+    - name: currentDayLogUrl
+    - name: phone
+    - name: triggerName
+    - name: buildImageVersion
+    - name: aggregateTasksStatus
+    - name: cloudName
+      description:  "云名称"
+    - name: branch
+      description:  "分支名称"
+    - name: branchType
+      default: "hotfix_presit"
+      description: "分支类型"
+    - name: buildNum
+      description:  "构建编号"
+    - name: fetch-script
+    - name: app-imsc
+    #    - name: app-ai
+    - name: app-bd
+    - name: app-bsc
+    - name: app-data
+    - name: app-drp
+    - name: app-fi
+    - name: app-hr
+    - name: app-imc
+    - name: app-macc
+    - name: app-mmc
+    - name: app-occ
+    - name: app-scm
+    - name: app-scmc
+    - name: app-ssc
+    - name: app-taxc
+    - name: app-tmc
+  steps:
+    - name: create-zip
+      image: 172.17.54.12:1180/open-source/ubuntu:zip
+      workingDir: $(workspaces.source.path)/$(params.cloudName)/$(params.branch)/$(params.buildNum)
+      timeout: 300s
+      resources:
+        requests:
+          memory: 2Gi
+          cpu: 500m
+        limits:
+          memory: 2Gi
+          cpu: 500m
+      script: |
+        #!/usr/bin/env bash
+        set -xe
+        if [ $(params.aggregateTasksStatus) == "Succeeded" ]
+        then
+           zip -r  biz-bos-ext.zip biz-bos-ext/
+           echo "查看生成的zip包"
+           ls -a
+        else
+           echo "有应用没有构建成功"
+        fi
+    - name: upload-jar-dependcy
+      image: 172.17.54.12:1180/devops/jfrog-cli:20241220
+      workingDir: $(workspaces.source.path)/$(params.cloudName)/$(params.branch)/$(params.buildNum)
+      resources:
+        requests:
+          memory: 1Gi
+          cpu: 200m
+        limits:
+          memory: 1Gi
+          cpu: 200m
+      script: |
+        #!/bin/sh
+        set -xe
+        echo "开始上传应用jar依赖到各制品库"
+        if [ $(params.aggregateTasksStatus) == "Succeeded" ]
+        then
+            if [ $(params.branchType) == "feature_sit" ]
+            then
+               echo "other制品库"
+               /usr/local/jfrog rt u  "$(params.cloudName)/*.jar" "cosmic-build-dependencies/feature_dev/share/biz-build/biz-dev-env/mservice/lib/biz/" --server-id="other"
+               /usr/local/jfrog rt u  "$(params.cloudName)/*.jar" "cosmic-build-dependencies/feature_sit/share/biz-build/biz-dev-env/mservice/lib/biz/" --server-id="other"
+               echo "fi制品库"
+               /usr/local/jfrog rt u  "$(params.cloudName)/*.jar" "cosmic-build-dependencies/feature_dev/share/biz-build/biz-dev-env/mservice/lib/biz/" --server-id="fi"
+               /usr/local/jfrog rt u  "$(params.cloudName)/*.jar" "cosmic-build-dependencies/feature_sit/share/biz-build/biz-dev-env/mservice/lib/biz/" --server-id="fi"
+               echo "hr制品库"
+               /usr/local/jfrog rt u  "$(params.cloudName)/*.jar" "cosmic-build-dependencies/feature_dev/share/biz-build/biz-dev-env/mservice/lib/biz/" --server-id="hr"
+               /usr/local/jfrog rt u  "$(params.cloudName)/*.jar" "cosmic-build-dependencies/feature_sit/share/biz-build/biz-dev-env/mservice/lib/biz/" --server-id="hr"
+               echo "scm制品库"
+               /usr/local/jfrog rt u  "$(params.cloudName)/*.jar" "cosmic-build-dependencies/feature_dev/share/biz-build/biz-dev-env/mservice/lib/biz/" --server-id="scm"
+               /usr/local/jfrog rt u  "$(params.cloudName)/*.jar" "cosmic-build-dependencies/feature_sit/share/biz-build/biz-dev-env/mservice/lib/biz/" --server-id="scm"
+            elif [ $(params.branchType) == "patch" ]
+            then
+               echo "other制品库"
+               /usr/local/jfrog rt u  "$(params.cloudName)/*.jar" "cosmic-build-dependencies/devother/share/biz-build/biz-dev-env/mservice/lib/biz/" --server-id="other"
+               /usr/local/jfrog rt u  "$(params.cloudName)/*.jar" "cosmic-build-dependencies/patchother/share/biz-build/biz-dev-env/mservice/lib/biz/" --server-id="other"
+               echo "fi制品库"
+               /usr/local/jfrog rt u  "$(params.cloudName)/*.jar" "cosmic-build-dependencies/devfi/share/biz-build/biz-dev-env/mservice/lib/biz/" --server-id="fi"
+               /usr/local/jfrog rt u  "$(params.cloudName)/*.jar" "cosmic-build-dependencies/patchfi/share/biz-build/biz-dev-env/mservice/lib/biz/" --server-id="fi"
+               echo "hr制品库"
+               /usr/local/jfrog rt u  "$(params.cloudName)/*.jar" "cosmic-build-dependencies/devhr/share/biz-build/biz-dev-env/mservice/lib/biz/" --server-id="hr"
+               /usr/local/jfrog rt u  "$(params.cloudName)/*.jar" "cosmic-build-dependencies/patchhr/share/biz-build/biz-dev-env/mservice/lib/biz/" --server-id="hr"
+               echo "scm制品库"
+               /usr/local/jfrog rt u  "$(params.cloudName)/*.jar" "cosmic-build-dependencies/devscm/share/biz-build/biz-dev-env/mservice/lib/biz/" --server-id="scm"
+               /usr/local/jfrog rt u  "$(params.cloudName)/*.jar" "cosmic-build-dependencies/patchscm/share/biz-build/biz-dev-env/mservice/lib/biz/" --server-id="scm"
+            elif [ $(params.branchType) == "release" ]
+            then
+                echo "更新release"
+                /usr/local/jfrog rt u  "$(params.cloudName)/*.jar" "cosmic-build-dependencies/baseline/share/biz-build/biz-dev-env/mservice/lib/biz/" --server-id="baseline"
+            elif [ $(params.branchType) == "stable_sp" ]
+            then
+                echo "更新stable_sp"
+                /usr/local/jfrog rt u  "$(params.cloudName)/*.jar" "cosmic-build-dependencies/stable/$(params.branch)/share/biz-build/biz-dev-env/mservice/lib/biz/" --server-id="baseline"
+            elif [ $(params.branchType) == "stable_ptc" ]
+            then
+                echo "更新stable_ptc"
+                /usr/local/jfrog rt u  "$(params.cloudName)/*.jar" "cosmic-build-dependencies/stable/$(params.branch)/share/biz-build/biz-dev-env/mservice/lib/biz/" --server-id="baseline"
+            elif [ "$(params.branchType)" == "hotfix" ];
+            then
+                echo "更新hotfix"
+                /usr/local/jfrog rt u  "$(params.cloudName)/*.jar" "cosmic-build-dependencies/hotfix/$(params.buildImageVersion)/share/biz-build/biz-dev-env/mservice/lib/biz/" --server-id="baseline"
+            elif [ "$(params.branchType)" == "hotfix_presit" ];
+            then
+                echo "更新集成"
+                /usr/local/jfrog rt u  "$(params.cloudName)/*.jar" "cosmic-build-dependencies/hotfix/$(params.branch)/share/biz-build/biz-dev-env/mservice/lib/biz/" --server-id="baseline"
+            elif [ "$(params.branchType)" == "ptc" ];
+            then
+                echo "更新ptc"
+                /usr/local/jfrog rt u  "$(params.cloudName)/*.jar" "cosmic-build-dependencies/ptc/$(params.branch)/share/biz-build/biz-dev-env/mservice/lib/biz/" --server-id="special"
+            elif [ "$(params.branchType)" == "cp" ];
+            then
+                echo "更新cp"
+                /usr/local/jfrog rt u  "$(params.cloudName)/*.jar" "cosmic-build-dependencies/cp/$(params.branch)/share/biz-build/biz-dev-env/mservice/lib/biz/" --server-id="special"
+            elif [ "$(params.branchType)" == "patch_" ];
+            then
+                echo "更新patch_"
+                /usr/local/jfrog rt u  "$(params.cloudName)/*.jar" "cosmic-build-dependencies/patch_/$(params.branch)/share/biz-build/biz-dev-env/mservice/lib/biz/" --server-id="baseline"
+            else
+                echo "分支不符合规范！不支持上传依赖jar"
+            fi
+            echo "上传依赖jar完成"
+        fi
+
+    - name: upload-artifacts-zip
+      image: 172.17.54.12:1180/devops/jfrog-cli:20241220
+      workingDir: $(workspaces.source.path)/$(params.cloudName)/$(params.branch)/$(params.buildNum)
+      resources:
+        requests:
+          memory: 1Gi
+          cpu: 200m
+        limits:
+          memory: 1Gi
+          cpu: 200m
+      script: |
+        #!/bin/sh
+        set -xe
+        echo "开始上传zip到各制品库"
+        if [ $(params.aggregateTasksStatus) == "Succeeded" ]
+        then
+            echo "lastest_build_num: $(params.buildNum)">buildInfo.yaml
+            cat buildInfo.yaml
+            if [ $(params.branchType) == "feature_sit" ]
+            then
+               echo "上传feature"
+               /usr/local/jfrog rt u  "$(params.cloudName).zip" "cosmic-build-artifacts/feature/biz/bos-ext/$(params.branch)/$(params.buildNum)/java/" --server-id="fi"
+               /usr/local/jfrog rt u  "buildInfo.yaml" "cosmic-build-artifacts/feature/biz/bos-ext/$(params.branch)/" --server-id="fi"
+               /usr/local/jfrog rt u  "$(params.cloudName).zip" "cosmic-build-artifacts/feature/biz/bos-ext/$(params.branch)/$(params.buildNum)/java/" --server-id="scm"
+               /usr/local/jfrog rt u  "buildInfo.yaml" "cosmic-build-artifacts/feature/biz/bos-ext/$(params.branch)/" --server-id="scm"
+               /usr/local/jfrog rt u  "$(params.cloudName).zip" "cosmic-build-artifacts/feature/biz/bos-ext/$(params.branch)/$(params.buildNum)/java/" --server-id="hr"
+               /usr/local/jfrog rt u  "buildInfo.yaml" "cosmic-build-artifacts/feature/biz/bos-ext/$(params.branch)/" --server-id="hr"
+               /usr/local/jfrog rt u  "$(params.cloudName).zip" "cosmic-build-artifacts/feature/biz/bos-ext/$(params.branch)/$(params.buildNum)/java/" --server-id="other"
+               /usr/local/jfrog rt u  "buildInfo.yaml" "cosmic-build-artifacts/feature/biz/bos-ext/$(params.branch)/" --server-id="other"
+            elif [ $(params.branchType) == "patch" ]
+            then
+               echo "上传feature_common"
+               /usr/local/jfrog rt u  "$(params.cloudName).zip" "cosmic-build-artifacts/feature/biz/bos-ext/feature_common/$(params.buildNum)/java/" --server-id="fi"
+               /usr/local/jfrog rt u  "buildInfo.yaml" "cosmic-build-artifacts/feature/biz/bos-ext/feature_common/" --server-id="fi"
+               /usr/local/jfrog rt u  "$(params.cloudName).zip" "cosmic-build-artifacts/feature/biz/bos-ext/feature_common/$(params.buildNum)/java/" --server-id="scm"
+               /usr/local/jfrog rt u  "buildInfo.yaml" "cosmic-build-artifacts/feature/biz/bos-ext/feature_common/" --server-id="scm"
+               /usr/local/jfrog rt u  "$(params.cloudName).zip" "cosmic-build-artifacts/feature/biz/bos-ext/feature_common/$(params.buildNum)/java/" --server-id="hr"
+               /usr/local/jfrog rt u  "buildInfo.yaml" "cosmic-build-artifacts/feature/biz/bos-ext/feature_common/" --server-id="hr"
+               /usr/local/jfrog rt u  "$(params.cloudName).zip" "cosmic-build-artifacts/feature/biz/bos-ext/feature_common/$(params.buildNum)/java/" --server-id="other"
+               /usr/local/jfrog rt u  "buildInfo.yaml" "cosmic-build-artifacts/feature/biz/bos-ext/feature_common/" --server-id="other"
+               echo "上传patch"
+               /usr/local/jfrog rt u  "$(params.cloudName).zip" "cosmic-build-artifacts/$(params.branch)/biz/bos-ext/$(params.buildNum)/java/" --server-id="fi"
+               /usr/local/jfrog rt u  "buildInfo.yaml" "cosmic-build-artifacts/$(params.branch)/biz/bos-ext/" --server-id="fi"
+               /usr/local/jfrog rt u  "$(params.cloudName).zip" "cosmic-build-artifacts/$(params.branch)/biz/bos-ext/$(params.buildNum)/java/" --server-id="scm"
+               /usr/local/jfrog rt u  "buildInfo.yaml" "cosmic-build-artifacts/$(params.branch)/biz/bos-ext/" --server-id="scm"
+               /usr/local/jfrog rt u  "$(params.cloudName).zip" "cosmic-build-artifacts/$(params.branch)/biz/bos-ext/$(params.buildNum)/java/" --server-id="hr"
+               /usr/local/jfrog rt u  "buildInfo.yaml" "cosmic-build-artifacts/$(params.branch)/biz/bos-ext/" --server-id="hr"
+               /usr/local/jfrog rt u  "$(params.cloudName).zip" "cosmic-build-artifacts/$(params.branch)/biz/bos-ext/$(params.buildNum)/java/" --server-id="other"
+               /usr/local/jfrog rt u  "buildInfo.yaml" "cosmic-build-artifacts/$(params.branch)/biz/bos-ext/" --server-id="other"
+            elif [ $(params.branchType) == "release" ]
+            then
+                echo "上传release"
+                /usr/local/jfrog rt u  "$(params.cloudName).zip" "cosmic-build-artifacts/$(params.branch)/biz/bos-ext/$(params.buildNum)/java/" --server-id="baseline"
+                /usr/local/jfrog rt u  "buildInfo.yaml" "cosmic-build-artifacts/$(params.branch)/biz/bos-ext/" --server-id="baseline"
+            elif [ $(params.branchType) == "stable_sp" ]
+            then
+                echo "上传stable_sp"
+                /usr/local/jfrog rt u  "$(params.cloudName).zip" "cosmic-build-artifacts/stable/biz/bos-ext/$(params.branch)/$(params.buildNum)/java/" --server-id="baseline"
+                /usr/local/jfrog rt u  "buildInfo.yaml" "cosmic-build-artifacts/stable/biz/bos-ext/$(params.branch)/" --server-id="baseline"
+            elif [ $(params.branchType) == "stable_ptc" ]
+            then
+                echo "上传stable_ptc"
+                /usr/local/jfrog rt u  "$(params.cloudName).zip" "cosmic-build-artifacts/stable/biz/bos-ext/$(params.branch)/$(params.buildNum)/java/" --server-id="baseline"
+                /usr/local/jfrog rt u  "buildInfo.yaml" "cosmic-build-artifacts/stable/biz/bos-ext/$(params.branch)/" --server-id="baseline"
+            elif [ "$(params.branchType)" == "ptc" ];
+            then
+                echo "更新ptc"
+                /usr/local/jfrog rt u  "$(params.cloudName).zip" "cosmic-build-artifacts/ptc/biz/bos-ext/$(params.branch)/$(params.buildNum)/java/" --server-id="special"
+                /usr/local/jfrog rt u  "buildInfo.yaml" "cosmic-build-artifacts/ptc/biz/bos-ext/$(params.branch)/" --server-id="special"
+            elif [ "$(params.branchType)" == "cp" ];
+            then
+                echo "更新cp"
+                /usr/local/jfrog rt u  "$(params.cloudName).zip" "cosmic-build-artifacts/cp/biz/bos-ext/$(params.branch)/$(params.buildNum)/java/" --server-id="special"
+                /usr/local/jfrog rt u  "buildInfo.yaml" "cosmic-build-artifacts/cp/biz/bos-ext/$(params.branch)/" --server-id="special"
+            elif [ "$(params.branchType)" == "patch_" ];
+            then
+                echo "更新patch_"
+                /usr/local/jfrog rt u  "$(params.cloudName).zip" "cosmic-build-artifacts/patch_/biz/bos-ext/$(params.branch)/$(params.buildNum)/java/" --server-id="baseline"
+                /usr/local/jfrog rt u  "buildInfo.yaml" "cosmic-build-artifacts/patch_/biz/bos-ext/$(params.branch)/" --server-id="baseline"
+                echo "上传feature_common"
+                /usr/local/jfrog rt u  "$(params.cloudName).zip" "cosmic-build-artifacts/feature/biz/bos-ext/feature_common/$(params.buildNum)/java/" --server-id="fi"
+                /usr/local/jfrog rt u  "buildInfo.yaml" "cosmic-build-artifacts/feature/biz/bos-ext/feature_common/" --server-id="fi"
+                /usr/local/jfrog rt u  "$(params.cloudName).zip" "cosmic-build-artifacts/feature/biz/bos-ext/feature_common/$(params.buildNum)/java/" --server-id="scm"
+                /usr/local/jfrog rt u  "buildInfo.yaml" "cosmic-build-artifacts/feature/biz/bos-ext/feature_common/" --server-id="scm"
+                /usr/local/jfrog rt u  "$(params.cloudName).zip" "cosmic-build-artifacts/feature/biz/bos-ext/feature_common/$(params.buildNum)/java/" --server-id="hr"
+                /usr/local/jfrog rt u  "buildInfo.yaml" "cosmic-build-artifacts/feature/biz/bos-ext/feature_common/" --server-id="hr"
+                /usr/local/jfrog rt u  "$(params.cloudName).zip" "cosmic-build-artifacts/feature/biz/bos-ext/feature_common/$(params.buildNum)/java/" --server-id="other"
+                /usr/local/jfrog rt u  "buildInfo.yaml" "cosmic-build-artifacts/feature/biz/bos-ext/feature_common/" --server-id="other"
+            elif [ "$(params.branchType)" == "hotfix_presit" ];
+            then
+                echo "上传hotfix_presit"
+                /usr/local/jfrog rt u  "$(params.cloudName).zip" "cosmic-build-artifacts/hotfix/biz/bos-ext/$(params.branch)/$(params.buildNum)/java/" --server-id="baseline"
+                /usr/local/jfrog rt u  "buildInfo.yaml" "cosmic-build-artifacts/hotfix/biz/bos-ext/$(params.branch)/" --server-id="baseline"
+            else
+                echo "上传hotfix"
+                /usr/local/jfrog rt u  "$(params.cloudName).zip" "cosmic-build-artifacts/hotfix/biz/bos-ext/$(params.branch)/$(params.buildNum)/java/" --server-id="baseline"
+                /usr/local/jfrog rt u  "buildInfo.yaml" "cosmic-build-artifacts/hotfix/biz/bos-ext/$(params.branch)/" --server-id="baseline"
+            fi
+        fi
+    - name: upload-trace-server
+      image: 172.17.54.12:1180/tekton/python:383-trace
+      workingDir: $(workspaces.source.path)/$(params.cloudName)/$(params.branch)/$(params.buildNum)
+      script: |
+        #!/bin/sh
+        set -ex
+        jarDirPath="$(params.cloudName)/"
+        jarZipExsit="true"
+        appMD5="null"
+        if [  -d "code/" ]; then
+             appMD5=$(md5sum $(params.cloudName).zip)
+             appMD5="${appMD5%% *}"
+        fi
+        cloudName="biz"
+        appName="bos-ext"
+        branchName=$(params.branch)
+        buildNum=$(params.buildNum)
+        scmUrl="multi"
+        commitId="null"
+        artifactoryUrl=$(params.artifactoryUrl)
+        triggerName="CICD"
+        buildTime=`date '+%Y%m%d%H%M%S'`
+        imageTag=$(params.buildImageVersion)
+        sql_build_version="1.x"
+        packageJsonExsit="false"
+        package_json_path="null"
+        if [  -f "code/package.json" ]; then
+               packageJsonExsit="true"
+               package_json_path="code/package.json"
+        fi
+        #python3 $(workspaces.source.path)/$(params.cloudName)/$(params.branch)/$(params.buildNum)/tekton/cosmic/common/reportToTraceServer2.py $jarDirPath $jarZipExsit "false" $cloudName $appName $branchName $buildNum $scmUrl $commitId $artifactoryUrl $triggerName $buildTime  $imageTag $sql_build_version $appMD5 "null" "null" $(params.buildImageVersion) "null" "null" "pm000398" $packageJsonExsit $package_json_path
+        python3 $(workspaces.source.path)/$(params.cloudName)/$(params.branch)/$(params.buildNum)/tekton/cosmic/common/reportToTraceServerNew.py --jarDirPath $jarDirPath --jarZipExsit $jarZipExsit --dmZipExsit "false" --cloudName $cloudName --appName $appName --branchName $branchName --buildNum $buildNum --scmUrl $scmUrl --commitId $commitId --artifactoryUrl $artifactoryUrl --triggerName $triggerName --buildTime $buildTime --imageTag $imageTag --sql_build_version $sql_build_version --appMD5 $appMD5 --dmMD5 "null" --jfrogKey "null" --buildImageVersion $(params.buildImageVersion) --dlType "null" --dependcyFeatureName "null" --productNum "P000398" --packageJsonExsit $packageJsonExsit --package_json_path $package_json_path --configZipExsit "false" --configMD5 "null"
+    - name: send-msg
+      image: 172.17.54.12:1180/tekton/python:383-trace
+      resources:
+        requests:
+          memory: 1Gi
+          cpu: 200m
+        limits:
+          memory: 1Gi
+          cpu: 200m
+      workingDir: $(workspaces.source.path)/$(params.cloudName)/$(params.branch)/$(params.buildNum)
+      script: |
+        #!/bin/sh
+        set -xe
+        failTaskName="null"
+        failType=0
+        reason="null"
+        if [ $(params.aggregateTasksStatus) == "Failed" ]
+        then
+             state="4"
+             reason="代码编译失败"
+             if [ $(params.fetch-script) == "Failed" ]
+             then
+                  failTaskName="fetch-script"
+                  failType=3
+                  reason="拉取gitlab仓库脚本失败"
+             elif [ $(params.app-imsc) == "Failed" ]
+             then
+                  failTaskName="imsc-build"
+                  failType=1
+             elif [ $(params.app-bd) == "Failed" ]
+             then
+                  failTaskName="bd-build"
+                  failType=1
+             elif [ $(params.app-bsc) == "Failed" ]
+             then
+                  failTaskName="bsc-build"
+                  failType=1
+             elif [ $(params.app-data) == "Failed" ]
+             then
+                  failTaskName="data-build"
+                  failType=1
+             elif [ $(params.app-drp) == "Failed" ]
+             then
+                  failTaskName="drp-build"
+                  failType=1
+             elif [ $(params.app-fi) == "Failed" ]
+             then
+                  failTaskName="fi-build"
+                  failType=1
+             elif [ $(params.app-hr) == "Failed" ]
+             then
+                  failTaskName="hr-build"
+                  failType=1
+             elif [ $(params.app-imc) == "Failed" ]
+             then
+                  failTaskName="imc-build"
+                  failType=1
+             elif [ $(params.app-macc) == "Failed" ]
+             then
+                  failTaskName="macc-build"
+                  failType=1
+             elif [ $(params.app-mmc) == "Failed" ]
+             then
+                  failTaskName="mmc-build"
+                  failType=1
+             elif [ $(params.app-occ) == "Failed" ]
+             then
+                  failTaskName="occ-build"
+                  failType=1
+             elif [ $(params.app-scm) == "Failed" ]
+             then
+                  failTaskName="scm-build"
+                  failType=1
+             elif [ $(params.app-scmc) == "Failed" ]
+             then
+                  failTaskName="scmc-build"
+                  failType=1
+             elif [ $(params.app-ssc) == "Failed" ]
+             then
+                  failTaskName="ssc-build"
+                  failType=1
+             elif [ $(params.app-taxc) == "Failed" ]
+             then
+                  failTaskName="taxc-build"
+                  failType=1
+             elif [ $(params.app-tmc) == "Failed" ]
+             then
+                  failTaskName="tmc-build"
+                  failType=1
+             fi
+        elif [ $(params.aggregateTasksStatus) == "Succeeded" ]
+        then
+             state="3"
+        else
+             state="5"
+        fi
+        echo "当前状态:${state}"
+        localArtifactsPath=$(workspaces.source.path)/$(params.cloudName)/$(params.branch)/$(params.buildNum)/
+        url="http://build-metadata-svc.cicd.svc.cluster.local:8991/build-metadata/cosmic/record/update/result/"
+        python3 ./tekton/cosmic/biz-bos-ext/bizBosExtUpdateResultInfo.py "$(params.runId)" "$(params.taskId)" $state "$(params.triggerName)" $(params.branch) "$(params.artifactoryUrl)" "$(params.currentDayLogUrl)" "$(params.phone)" $localArtifactsPath  $(params.invokeType) $failTaskName $failType $reason $url
+        echo "开始清理目录空间:"
+        cd ../&&rm -rf $(params.buildNum)
+        echo "清理目录空间完成"

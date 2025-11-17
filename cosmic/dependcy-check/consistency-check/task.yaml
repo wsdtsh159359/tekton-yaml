@@ -1,0 +1,140 @@
+apiVersion: tekton.dev/v1beta1
+kind: Task
+metadata:
+  name: consistency-check
+  namespace: dependcy-check
+spec:
+  description: >-
+    这个Task用于苍穹/星瀚依赖包一致性检查。任务模版负责人：薛霆，工号40015
+  workspaces:
+    - name: source
+  params:
+    - name: dlType
+      description: "下载依赖类型develop/hotfix"
+    - name: dependcyFeatureName
+      description: "下载依赖feature名称:devfi/patchfi/feature_sit....."
+    - name: cloudName
+      description: "云名称"
+    - name: appName
+      description: "应用名称"
+    - name: productNum
+      description: "产品线编码"
+    - name: scmUrl
+      description: "代码仓库地址"
+    - name: branch
+      description: "代码分支"
+    - name: taskRecordNumber
+      description: "用于区分目录，以及上报回写"
+    - name: jfrogKey
+      description: "制品库标识"
+    - name: scriptUrl
+      description: "脚本库地址"
+      default: "http://gitlab.kingdee.com/cicd/tekton.git"
+    - name: scriptBranch
+      description: "使用的脚本分支"
+      default: "develop"
+    - name: packageType
+      description: "打包类型:all/app/dm"
+    - name: commitId
+      description: 代码提交ID
+    - name: buildImageVersion
+      description:  "构建编号"
+    - name: cosmicUrl
+      description: "苍穹接口"
+    - name: accountId
+      description: "苍穹数据中心id"
+    - name: tenantid
+      description: "苍穹租户id"
+    - name: appId
+      description: "应用编码"
+    - name: appSecuret
+      description: "应用秘钥"
+    - name: user
+      description: "接口调用用户"
+  steps:
+  - name: pull-scm
+    image: 172.17.54.12:1180/open-source/alpine/git:v2.24.3
+    workingDir: $(workspaces.source.path)/$(params.cloudName)-$(params.appName)/$(params.branch)/$(params.taskRecordNumber)
+    timeout: 60s
+    resources:
+      requests:
+        memory: 1Gi
+        cpu: 200m
+      limits:
+        memory: 1Gi
+        cpu: 200m
+    script: |
+      #!/usr/bin/env ash
+      set -xe
+      git clone $(params.scriptUrl) -b $(params.scriptBranch)
+  - name: pull-dependency-jar
+    image: 172.17.54.12:1180/devops/jfrog-cli:20241220
+    workingDir: $(workspaces.source.path)/$(params.cloudName)-$(params.appName)/$(params.branch)/$(params.taskRecordNumber)
+    timeout: 300s
+    resources:
+      requests:
+        memory: 2Gi
+        cpu: 500m
+      limits:
+        memory: 2Gi
+        cpu: 500m
+    script: |
+      #!/bin/sh
+      echo "查看当前目录："
+      # 读取package.json文件，下载应用依赖
+      if [ ! -f "$(workspaces.source.path)/$(params.cloudName)-$(params.appName)/$(params.branch)/$(params.taskRecordNumber)/code/package.json" ]; then
+           echo "当前应用构建不需要下载依赖jar"
+      else
+           echo "开始下载依赖jar"
+           mkdir -p $(workspaces.source.path)/$(params.cloudName)-$(params.appName)/$(params.branch)/$(params.taskRecordNumber)/repository
+           spec=`python2 $(workspaces.source.path)/$(params.cloudName)-$(params.appName)/$(params.branch)/$(params.taskRecordNumber)/tekton/cosmic/common/getDownLoadSpec.py $(workspaces.source.path)/$(params.cloudName)-$(params.appName)/$(params.branch)/$(params.taskRecordNumber)/code/package.json "$(params.dlType)" "$(params.dependcyFeatureName)" "$(workspaces.source.path)/$(params.cloudName)-$(params.appName)/$(params.branch)/$(params.taskRecordNumber)/repository"`
+           echo "查看生成的文件："
+           echo $spec
+           echo "下载依赖jar到本地"
+           /usr/local/jfrog rt dl  --server-id=$(params.jfrogKey) --spec="$(workspaces.source.path)/$(params.cloudName)-$(params.appName)/$(params.branch)/$(params.taskRecordNumber)/downSpec.json" || true
+      fi
+      ls -a
+  - name: app-build
+    image: 172.17.54.12:1180/devops/build:$(params.buildImageVersion)
+    workingDir: $(workspaces.source.path)/$(params.cloudName)-$(params.appName)/$(params.branch)/$(params.taskRecordNumber)
+    timeout: 1200s
+    resources:
+      requests:
+        memory: 4Gi
+        cpu: 1000m
+      limits:
+        memory: 8Gi
+        cpu: 2000m
+    script: |
+      #!/usr/bin/env bash
+      set -xe
+      echo "开始更新本地jar依赖库"
+      if [  -d "repository/biz" ]; then
+         cp -rf repository/biz/*.jar /home/jenkins/biz/||true
+      fi
+      if [  -d "repository/bos" ]; then
+         cp -rf repository/bos/*.jar /home/jenkins/bos/||true
+      fi
+      if [  -d "repository/trd" ]; then
+         cp -rf repository/trd/*.jar /home/jenkins/trd/||true
+      fi
+      pwd
+      chmod +x ./tekton/cosmic/dependcy-check/consistency-check/getTrdDependency.sh
+      mkdir $(workspaces.source.path)/$(params.cloudName)-$(params.appName)/$(params.branch)/$(params.taskRecordNumber)/dependency-check
+      ./tekton/cosmic/dependcy-check/consistency-check/getTrdDependency.sh $(params.cloudName)-$(params.appName) $(workspaces.source.path)/$(params.cloudName)-$(params.appName)/$(params.branch)/$(params.taskRecordNumber)
+  - name: analysis-dependency
+    image: 172.17.54.12:1180/tekton/python:383-trace
+    workingDir: $(workspaces.source.path)/$(params.cloudName)-$(params.appName)/$(params.branch)/$(params.taskRecordNumber)
+    timeout: 60s
+    resources:
+      requests:
+        memory: 1Gi
+        cpu: 200m
+      limits:
+        memory: 1Gi
+        cpu: 200m
+    script: |
+      #!/usr/bin/env ash
+      set -xe
+      cd ./tekton/cosmic/dependcy-check/consistency-check/
+      python3 ./AnalysisDependencyJson.py $(workspaces.source.path)/$(params.cloudName)-$(params.appName)/$(params.branch)/$(params.taskRecordNumber)/dependency-check/ $(params.cosmicUrl) $(params.accountId) $(params.tenantid) $(params.appId) $(params.appSecuret) $(params.user) $(params.taskRecordNumber)

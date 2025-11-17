@@ -1,0 +1,27 @@
+apiVersion: tekton.dev/v1beta1
+kind: Pipeline
+metadata:
+  namespace: tekton-pipelines
+  name: create-constallation-build-image-pipeline
+spec:
+  workspaces:
+    - name: dockerconfig
+  params:
+    - name: patchVersion
+    - name: IMAGE
+  tasks:
+    - name: run-build
+      taskRef:
+        name: create-constallation-build-image
+      workspaces:
+        - name: docker
+          workspace: dockerconfig
+      params:
+        - name: patchVersion
+          value: $(params.patchVersion)
+        - name: DOCKERFILE
+          value: /workspace/Dockerfile
+        - name: IMAGE
+          value: $(params.IMAGE)
+
+

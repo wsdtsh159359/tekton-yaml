@@ -1,0 +1,30 @@
+apiVersion: tekton.dev/v1beta1
+kind: Pipeline
+metadata:
+  namespace: tekton-pipelines
+  name: git-clone-auth-pipeline
+spec:
+  workspaces:
+    - name: shared-workspace
+    - name: dockerconfig
+    - name: kubeconfig
+  params:
+    - name: branch
+      description:  "分支名称"
+    - name: scmUrl
+      description:  "源码库地址"
+  tasks:
+    - name: fetch-code
+      taskRef:
+        name: git-clone
+      workspaces:
+        - name: output
+          workspace: shared-workspace
+      params:
+        - name: url
+          value: $(params.scmUrl)
+        - name: revision
+          value: $(params.branch)
+        - name: deleteExisting
+          value: "true"
+

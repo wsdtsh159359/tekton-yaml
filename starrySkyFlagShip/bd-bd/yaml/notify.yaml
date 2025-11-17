@@ -1,0 +1,97 @@
+apiVersion: tekton.dev/v1beta1
+kind: Task
+metadata:
+  name: starry-sky-flagship-bd-bd-notify
+  namespace: tekton-pipelines
+spec:
+  description: >-
+    这个Task用于云之家研发助手消息通知构建结果！。任务模版负责人：高伟，工号47205
+  workspaces:
+    - name: source
+  params:
+    - name: runId
+      description: "devops流水线运行ID"
+    - name: taskId
+      description: "devops流水线任务ID"
+    - name: aggregateTasksStatus
+      description: "流水线状态"
+    - name: triggerName
+      description:  "触发人名称"
+    - name: scmUrl
+      description:  "源码库地址"
+    - name: branch
+      description:  "分支名称"
+    - name: artifactoryUrl
+      description: "制品地址"
+    - name: currentDayLogUrl
+      description: "当天日志地址"
+    - name: phone
+      description: "触发人电话号码"
+    - name: cloudName
+      description: "触发人电话号码"
+    - name: appName
+      description: "云名称"
+    - name: buildNum
+      description: "应用名称"
+    - name: codeSourceUrl
+      description: "代码源码包地址"
+    - name: unittestSourceUrl
+      description: "单元测试源码包地址"
+    - name: commitId
+      description: "代码最新提交ID"
+    # - name: commitDate
+    #   description: "最新一次提交时间"
+    # - name: email
+    #   description: "提交人邮箱"
+    # - name: authorName
+    #   description: "提交人名称"
+    - name: fetch-code
+    - name: package
+    - name: updateResultUrl
+  steps:
+    - name: send-msg
+      image: 172.17.54.12:1180/tekton/yzj-notify
+      resources:
+        requests:
+          memory: 1Gi
+          cpu: 200m
+        limits:
+          memory: 1Gi
+          cpu: 200m
+      workingDir: $(workspaces.source.path)
+      script: |
+        #!/bin/sh
+        set -xe
+        failTaskName="null"
+        failType=0
+        reason="null"
+        if [ $(params.aggregateTasksStatus) == "Failed" ]
+        then
+            state="4"
+            reason="代码编译打包失败"
+            if [ $(params.fetch-code) == "Failed" ]
+            then
+                failTaskName="fetch-code"
+                failType=3
+                reason="拉取gitlab源码仓库失败"
+            elif [ $(params.package) == "Failed" ]
+            then
+                failTaskName="package"
+                failType=1
+            fi
+        elif [ $(params.aggregateTasksStatus) == "Succeeded" ]
+        then
+             state="3"
+        else
+             state="5"
+        fi
+        localArtifactsPath=$(workspaces.source.path)/$(params.cloudName)-$(params.appName)/$(params.branch)/$(params.buildNum)/zip/
+        commitId=$(params.commitId)
+        echo "commitId:${commitId}"
+        commitDate="null"
+        email="null"
+        authorName="CICD"
+        # python3 $(workspaces.source.path)/$(params.cloudName)-$(params.appName)/$(params.branch)/$(params.buildNum)/tekton/cosmic/common/updateBuildResultInfo.py "$(params.runId)" "$(params.taskId)" $state "$(params.triggerName)" "$(params.scmUrl)" "$(params.branch)" "$(params.artifactoryUrl)" "$(params.currentDayLogUrl)" "$(params.phone)" $localArtifactsPath $(params.codeSourceUrl) $(params.unittestSourceUrl) $commitId $commitDate $email $authorName $failTaskName $failType $reason
+        python3 /var/updateBuildResultInfo.py "$(params.runId)" "$(params.taskId)" $state "$(params.triggerName)" "$(params.scmUrl)" "$(params.branch)"  "$(params.currentDayLogUrl)" "$(params.phone)"  "$(params.artifactoryUrl)" $(params.codeSourceUrl) $(params.unittestSourceUrl)  $commitDate $email $authorName $failTaskName $failType $reason $(params.updateResultUrl)
+        cd $(params.cloudName)-$(params.appName)&&rm -rf $(params.branch)/$(params.buildNum)
+

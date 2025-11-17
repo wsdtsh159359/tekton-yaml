@@ -1,0 +1,197 @@
+apiVersion: tekton.dev/v1beta1
+kind: Pipeline
+metadata:
+  namespace: tekton-pipelines
+  name: bos-trd-app-build-pipeline
+spec:
+  workspaces:
+    - name: mvn-local-repo
+    - name: dockerconfig
+    - name: kubeconfig
+  params:
+    - name: invokeType
+      description: "调用类型"
+    - name: codeSourceUrl
+      description: "源码包地址"
+    - name: unittestSourceUrl
+      description: "单元测试源码包地址"
+    - name: phone
+      description: "触发人电话号码"
+    - name: runId
+      description: "devops流水线运行ID"
+    - name: taskId
+      description: "devops流水线任务ID"
+    - name: packageType
+      description: "打包类型:all/app/dm"
+    - name: includeUnittest
+      description: "是否需要单元测试打包"
+    - name: unittestpackageType
+      description: "单元测试打包类型"
+      default: "null"
+    - name: includeDemo
+      description: "是否需要Demo打"
+    - name: webappScope
+      description: "webapp打包参数"
+    - name: buildTime
+      description: "构建开始时间"
+    - name: triggerName
+      description:  "触发人名称"
+    - name: uploadPath
+      description: "上传路径"
+    - name: artifactoryUrl
+      description: "制品地址"
+    - name: currentDayLogUrl
+      description: "当天日志地址"
+    - name: buildImageVersion
+      default: "1.0"
+      description:  "构建镜像版本"
+    - name: scriptUrl
+      description:  "脚本库地址"
+    - name: scriptBranch
+      description:  "使用的脚本分支"
+    - name: cloudName
+      description:  "云名称"
+    - name: appName
+      description:  "应用名称"
+    - name: sql_build_version
+      description:  "sql版本"
+    - name: branch
+      description:  "分支名称"
+    - name: scmUrl
+      description:  "源码库地址"
+    - name: buildNum
+      description:  "构建编号"
+    - name: jfrogKey
+      description:  "制品库标识"
+    - name: updateProcessUrl
+      description: "更新启动过程URL接口地址"
+    - name: updateResultUrl
+      description: "更新结果URL接口地址"
+    - name: updateArtifactsUrl
+      description: "更新制品信息URL接口地址"
+    - name: buildType
+      description:  "构建类型build/review"
+      default: "build"
+    - name: productNum
+      description:  "产品编码"
+    - name: dlType
+    - name: dependcyFeatureName
+      description:  "feature名称"
+    - name: mvnEnv
+      description: "mvn编译环境变量"
+    - name: isStartCspScan
+      description: "是否开启CSP扫描"
+    - name: isTestEnv
+      default: "true"
+      description: "是否开发测试环境"
+  tasks:
+    - name: package
+      taskRef:
+        name: cosmic-trd-app-build
+      workspaces:
+        - name: mvn
+          workspace: mvn-local-repo
+      params:
+        - name: runId
+          value: $(params.runId)
+        - name: taskId
+          value: $(params.taskId)
+        - name: invokeType
+          value: $(params.invokeType)
+        - name: packageType
+          value: $(params.packageType)
+        - name: includeUnittest
+          value: $(params.includeUnittest)
+        - name: unittestpackageType
+          value: $(params.unittestpackageType)
+        - name: includeDemo
+          value: $(params.includeDemo)
+        - name: webappScope
+          value: $(params.webappScope)
+        - name: buildTime
+          value: $(params.buildTime)
+        - name: triggerName
+          value:  $(params.triggerName)
+        - name: uploadPath
+          value: $(params.uploadPath)
+        - name: artifactoryUrl
+          value: $(params.artifactoryUrl)
+        - name: buildImageVersion
+          value: $(params.buildImageVersion)
+        - name: scriptUrl
+          value: $(params.scriptUrl)
+        - name: scriptBranch
+          value: $(params.scriptBranch)
+        - name: cloudName
+          value: $(params.cloudName)
+        - name: appName
+          value: $(params.appName)
+        - name: sql_build_version
+          value: $(params.sql_build_version)
+        - name: branch
+          value: $(params.branch)
+        - name: scmUrl
+          value: $(params.scmUrl)
+        - name: buildNum
+          value: $(params.buildNum)
+        - name: jfrogKey
+          value: $(params.jfrogKey)
+        - name: updateProcessUrl
+          value: $(params.updateProcessUrl)
+        - name: updateArtifactsUrl
+          value: $(params.updateArtifactsUrl)
+        - name: buildType
+          value: $(params.buildType)
+        - name: productNum
+          value: $(params.productNum)
+        - name: dlType
+          value: $(params.dlType)
+        - name: dependcyFeatureName
+          value: $(params.dependcyFeatureName)
+        - name: mvnEnv
+          value: $(params.mvnEnv)
+        - name: isStartCspScan
+          value: $(params.isStartCspScan)
+        - name: isTestEnv
+          value: $(params.isTestEnv)
+  finally:
+    - name: notify
+      taskRef:
+        name: yzj-notify
+      params:
+        - name: runId
+          value: $(params.runId)
+        - name: taskId
+          value: $(params.taskId)
+        - name: aggregateTasksStatus
+          value: "$(tasks.status)"
+        - name: package
+          value: $(tasks.package.status)
+        - name: triggerName
+          value: $(params.triggerName)
+        - name: scmUrl
+          value: $(params.scmUrl)
+        - name: branch
+          value: $(params.branch)
+        - name: artifactoryUrl
+          value: $(params.artifactoryUrl)
+        - name: currentDayLogUrl
+          value: $(params.currentDayLogUrl)
+        - name: phone
+          value: $(params.phone)
+        - name: cloudName
+          value: $(params.cloudName)
+        - name: appName
+          value: $(params.appName)
+        - name: buildNum
+          value: $(params.buildNum)
+        - name: codeSourceUrl
+          value: $(params.codeSourceUrl)
+        - name: unittestSourceUrl
+          value: $(params.unittestSourceUrl)
+        - name:  updateResultUrl
+          value: $(params.updateResultUrl)
+
+
+
+

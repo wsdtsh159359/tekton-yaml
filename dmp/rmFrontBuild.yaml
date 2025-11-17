@@ -1,0 +1,165 @@
+apiVersion: tekton.dev/v1beta1
+kind: Task
+metadata:
+  name: rm-front-build-task
+  namespace: tekton-pipelines
+spec:
+  description: >-
+    这个Task用于dmp項目組rm应用构建。任务模版负责人：高伟，工号47205
+  workspaces:
+    - name: git-push-auth
+  params:
+    - name: cloudName
+      description: "云名称"
+      default: "de"
+    - name: appName
+      description: "应用名称"
+      default: "rm"
+    - name: customControlName
+      description: "自定义控件名称"
+      default: "rmProductDetail"
+    - name: customControlAppName
+      description: "自定义控件所属应用名称"
+      default: "rm"
+    - name: frontScmUrl
+      description: "前端工程源码库地址"
+      default: "http://gitlab.kingdee.com/de/dmp-front-tdesign.git"
+    - name: buildScmUrl
+      description: "构建工程源码库地址"
+      default: "http://gitlab.kingdee.com/de/dmp-build-tdesign.git"
+    - name: buildBranch
+      description: "构建工程分支"
+      default: "master"
+    - name: deployScmUrl
+      description: "部署工程源码库地址"
+      default: "http://gitlab.kingdee.com/devops-custom-front/rm.git"
+    - name: deployBranch
+      description:  "上传部署分支名称"
+      default: "devops_pro"
+  steps:
+  - name: clone
+    image: 172.17.54.12:1180/tekton/git-init:v0.26.0
+    workingDir: /workspace/front
+    script: |
+        #!/bin/sh
+        git config --global --unset http.proxy
+        set -eu -o pipefail
+        CHECKOUT_DIR="./"
+        /ko-app/git-init \
+              -url "$(params.frontScmUrl)" \
+              -revision "master" \
+              -path "$CHECKOUT_DIR" \
+              -sslVerify="false"
+  - name: clone-build-project
+    image: 172.17.54.12:1180/open-source/alpine/git:v2.24.3
+    workingDir: /workspace
+    script: |
+        #!/usr/bin/env ash
+        set -xe
+        git clone "$(params.buildScmUrl)" -b $(params.buildBranch)
+  - name: replace-mainjs-and-appvue
+    image: 172.17.54.12:1180/tekton/python:2022080201
+    workingDir: /workspace
+    script: |
+        #!/bin/sh
+        set -e
+        rm -f /workspace/dmp-build-tdesign/src/main.js
+        rm -f /workspace/dmp-build-tdesign/src/App.vue
+        python3 /workspace/dmp-build-tdesign/build/createMainJs.py "$(params.customControlName)" /workspace/dmp-build-tdesign/src/main.js
+        python3 /workspace/dmp-build-tdesign/build/createAppVue.py "$(params.customControlName)" /workspace/dmp-build-tdesign/src/App.vue
+        echo "查看构建工程内main.js文件:"
+        cat /workspace/dmp-build-tdesign/src/main.js
+        echo "*************************"
+        echo "查看构建工程内App.vue文件:"
+        cat /workspace/dmp-build-tdesign/src/App.vue
+  - name: app-build
+    image: 172.17.54.12:1180/devops/dmp-rm-build:2024090906
+    workingDir: /workspace
+    script: |
+        #!/bin/bash
+        set -e
+        echo "******************"
+        echo "1.开始构建DMP项目自定义控件工程构建"
+        echo "******************"
+        echo "2.删除build工程的src下面的pages文件夹"
+        rm -rf /workspace/dmp-build-tdesign/src/pages 
+        rm -rf /workspace/dmp-build-tdesign/package.json 
+        rm -rf /workspace/dmp-build-tdesign/package-lock.json
+        echo "******************"
+        echo "3.移动front工程src目录下的pages文件夹到build工程src目录下"
+        mv /workspace/front/src/pages /workspace/dmp-build-tdesign/src/
+        cd /var/rm-build-design
+        echo "******************"
+        echo "4.移动build工程s目录下的所有文件夹到编译工作空间(固定好node_modules的目录)"
+        mv /workspace/dmp-build-tdesign/.babelrc ./
+        mv /workspace/dmp-build-tdesign/.editorconfig ./
+        mv /workspace/dmp-build-tdesign/.postcssrc.js ./
+        mv /workspace/dmp-build-tdesign/* ./
+        echo "******************"
+        echo "5.开始编译"
+        echo “查看当前要编译的工作空间目录:”
+        npm run build
+        echo "******************"
+        echo "6.移动dist文件夹到/workspace下面"
+        mv dist /workspace
+  - name: arrange-deploy-artifacts
+    image: 172.17.54.12:1180/open-source/alpine/git:v2.24.3
+    workingDir: /workspace
+    script: |
+        #!/usr/bin/env ash
+        set -xe
+        git clone "$(params.deployScmUrl)" -b $(params.deployBranch)  --single-branch
+        rm -rf ./$(params.customControlAppName)/$(params.customControlName)/*
+        mv /workspace/dist/* ./$(params.customControlAppName)/$(params.customControlName)/
+        echo "查看要部署的文件："
+        ls -a ./$(params.customControlAppName)/$(params.customControlName)
+  - name: push-to-gitlab
+    image: 172.17.54.12:1180/open-source/git:root-2.39
+    workingDir: /workspace
+    script: |
+        #!/usr/bin/env sh
+        cp  $(workspaces.git-push-auth.path)/.git-credentials /workspace/$(params.customControlAppName)/.git-credentials
+        cp  $(workspaces.git-push-auth.path)/.gitconfig /workspace/$(params.customControlAppName)/.gitconfig
+        chmod 400 /workspace/$(params.customControlAppName)/.git-credentials
+        chmod 400 /workspace/$(params.customControlAppName)/.gitconfig
+        git config --global user.email "dmp_cicd"
+        git config --global user.name "dmp_cicd@kingdee.com"
+        cd ./$(params.customControlAppName)/$(params.customControlName)/
+        echo "开始判断SHA值"
+        RESULT_SHA="$(git rev-parse HEAD | tr -d '\n')"
+        EXIT_CODE="$?"
+        echo "当前退出码为：${EXIT_CODE}"
+        if [ "$EXIT_CODE" != 0 ]
+        then
+           echo "当前代码已经是最新！无需调用CRP地铁线更新预发布环境"
+        else
+           echo "准备调用CRP地铁线更新预发布环境" 
+           echo "推送自定义控件目录文件"
+           git add -A
+           current_datetime=$(TZ=UTC-8 date +%Y-%m-%d" "%H:%M:%S)
+           echo "当前时间:${current_datetime}"
+           git commit -m "提交$(params.customControlName)部署devops预发布环境，提交时间:${current_datetime}"
+           echo "开始推送远程devops_pro分支"
+           git push origin devops_pro
+        fi
+  - name: invoke-crp-metro
+    image: 172.17.54.12:1180/open-source/ubuntu:20230713
+    workingDir: /workspace
+    script: |
+        #!/usr/bin/env bash
+        echo "*********"
+        echo "开始调用CRP地铁线更新devops预发布环境"
+        echo "*********"
+        image_metroId="540210434070806528"
+        curl -X POST "http://rdcrp.kingdee.com/cd/metroOperateOutside/startMetroByMetroId?metroId=${image_metroId}"
+        echo "***********************"
+        echo "CRP地铁线已经成功调用，请稍后前往:"
+        echo "http://crp.kingdee.com/cd/drawMetro?metroid=540210434070806528"
+        echo "查看结果"
+        echo "***********************"
+        
+
+
+
+
+

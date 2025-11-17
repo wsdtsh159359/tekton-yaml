@@ -1,0 +1,40 @@
+apiVersion: tekton.dev/v1beta1
+kind: PipelineRun
+metadata:
+  name: sonar-scanner-run
+  namespace: tekton-pipelines
+spec:
+  pipelineRef:
+    name: cosmic-sonar-scan-pipeline
+  podTemplate:
+    nodeSelector:
+      use: sonar
+  params:
+    - name: codeUrl
+      value: "http://172.17.201.20:31098/artifactory/csp-scan-zip/bos-kddm-core/patch/src.zip"
+    - name: classUrl
+      value: "http://172.17.201.20:31098/artifactory/csp-scan-zip/bos-kddm-core/patch/build.zip"
+    - name: SONAR_HOST_URL
+      value: "http://172.17.201.20:30902/bos/sonarqube"
+    - name: projectKey
+      value: "P000398-bos-kddm-core"
+    - name: projectName
+      value: "金蝶云苍穹-bos-kddm-core"
+    - name: moduleName
+      value: "bos-kddm-core"
+    - name: version
+      value: "f2fa935815a171fa1d4d4b49ed6e5ed1725481c5"
+    - name: branch
+      value: "patch"
+    - name: buildNum
+      value: "20230712153514941"
+    - name: sonarServerKey
+      value: "SONAR-BOS-20I=VBQBS4+S"
+    - name: checkPoint
+      value: "CP-00000001"
+    - name: productNumber
+      value: "P000398"
+    - name: pipelineRunID
+      value: "20230712153514941"
+    - name: cspTaskId
+      value: "P000398-bos-kddm-core1689147468480"

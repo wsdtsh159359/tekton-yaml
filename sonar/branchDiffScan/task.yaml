@@ -1,0 +1,196 @@
+apiVersion: tekton.dev/v1beta1
+kind: Task
+metadata:
+  name: sonarqube-branch-diff-scanner
+  namespace: tekton-pipelines
+spec:
+  description: >-
+    这个Task用于sonar静态代码分支差异扫描。任务模版负责人：高伟，工号47205
+  results:
+    - name: needDiff
+      description: 是否有新增或修改的java文件需要代码扫描
+  params:
+    - name: SONAR_HOST_URL
+      description: SonarQube server URL
+    - name: SONAR_LOGIN
+      default: "1ff5ab5bfac37c37615c23d3cbcbb8cd04c039c6"
+      description: 登陆用户名
+    - name: repoUrl
+    - name: codeUrl
+      description: 源码地址
+    - name: classUrl
+      description: class文件地址
+    - name: image
+      default: "172.17.54.12:1180/devops/review:1.1"
+      description: 镜像名称
+    - name: projectKey
+      description: 项目标识
+    - name: projectName
+      description: 项目名称
+    - name: moduleName
+      description: 应用名称
+    - name: version
+      description: 项目版本
+    - name: branch
+      description: 源分支名称
+    - name: targetBranch
+      description: 要合入的目标分支
+    - name: exclude
+      default: ""
+      description: 排除的文件名
+    - name: buildNum
+      description: 构建编号
+    - name: sonarServerKey
+      description: sonarqube服务ID
+    - name: checkPoint
+      description: 质量门禁检查点
+    - name: productNumber
+      description: 产品编码
+    - name: pipelineRunID
+      description: 流水线运行ID
+    - name: cspTaskId
+      description: 扫描任务ID
+    - name: scriptUrl
+      default: "http://gitlab.kingdee.com/cicd/tekton.git"
+    - name: scriptBranch
+      default: "feature_gw"
+    - name: callbackUrl
+      default: "http://172.17.201.20:30025"
+  steps:
+    - name: pull-script
+      image: 172.17.54.12:1180/open-source/alpine/git:v2.24.3
+      workingDir: /workspace/script
+      script: |
+        #!/usr/bin/env ash
+        set -xe
+        git clone $(params.scriptUrl) -b $(params.scriptBranch)
+    - name: check-and-aggregate
+      image: $(params.image)
+      workingDir: /workspace/scan
+      script: |
+        #!/usr/bin/env bash
+        set -e
+        needDiff="true"
+        # 如果源码仓库本身没有Java代码
+        if [ "$(params.codeUrl)" !=  "noJava" ];then
+           # 本地跟踪远程分支
+           git clone  $(params.repoUrl) 
+           # 获取到目标分支和源分支的不同之处
+           cd $(params.moduleName)
+           # 查看差异文件
+           git diff  remotes/origin/$(params.targetBranch) remotes/origin/$(params.branch) --name-only -- '*/*.java' > /workspace/scan/$(params.moduleName)/patch.diff
+           # 判断是否存在有差异的java文件，如果没有则直接返回成功，如果有则进行下一步逻辑处理
+           if [ -f "/workspace/scan/$(params.moduleName)/patch.diff" ];then
+              # 判断patch.diff文件行数是否为0
+              if [ $(wc -l < /workspace/scan/$(params.moduleName)/patch.diff) -eq 0 ];then
+                 needDiff="false"
+              else
+                 echo "切换到当前要合并的源分支："
+                 git checkout -b $(params.branch) remotes/origin/$(params.branch)
+                 #  判断是否存在源分支删除java代码，然后申请合并的场景(单纯删除/又增又删) 
+                 touch /workspace/scan/$(params.moduleName)/final.diff
+                 for i in `cat /workspace/scan/$(params.moduleName)/patch.diff`
+                 do
+                     file_path=/workspace/scan/$(params.moduleName)/$i
+                     echo $file_path
+                     if [ -f $file_path ];then
+                        echo $i >> /workspace/scan/$(params.moduleName)/final.diff
+                     else
+                        echo "当前文件在源分支中不存在,已删除"
+                     fi
+                 done 
+                 echo "查看最终要执行增量扫描的文件:"
+                 cat /workspace/scan/$(params.moduleName)/final.diff
+                 # 判断最终是否有新增或修改的java文件需要扫描，如果没有，则任务结束，退出容器
+                 if [ $(wc -l < /workspace/scan/$(params.moduleName)/final.diff) -eq 0 ];then
+                    needDiff="false"
+                 else
+                    echo "开始执行聚合java和class文件逻辑"
+                    sourceUrl=/workspace/scan/sonar
+                    mkdir -p $sourceUrl/build/classes/
+                    wget -qO resource.zip $(params.classUrl)
+                    mkdir -p /workspace/scan/$(params.moduleName)/sonar/classes
+                    classesdir=/workspace/scan/$(params.moduleName)/sonar/classes
+                    # 判断class文件是否成功下载，避免异常情况
+                    if [ -f ./resource.zip ];then
+                        echo "开始解压class文件"
+                        unzip -d  $classesdir ./resource.zip > /dev/null
+                        basedir="/workspace/scan/$(params.moduleName)/"
+                        dir=$(ls $classesdir)
+                        for line in `cat /workspace/scan/$(params.moduleName)/final.diff`
+                        do
+                            # 拷贝java源文件
+                            java_path_path=${line%src/main/java/*}
+                            echo "java_path_path:${java_path_path}"
+                            java_files=${line#*src/main/java/}
+                            echo "java_files:${java_files}"
+                            cd $basedir/$java_path_path&& cp -rf --parents src/main/java/$java_files $sourceUrl
+                            for element in $dir
+                            do 
+                                 dir_or_file=$classesdir/$element
+                                 full_path="/workspace/scan/$(params.moduleName)/${line}"
+                                 pkg_name="${element}"
+                                 if [[ $full_path == *$pkg_name* ]]; then
+                                    echo "当前匹配成功路径:${dir_or_file}"
+                                    # 判断如果是maven项目则更改目录名称，兼容一下,确保class文件都在build文件夹下
+                                    if  [ -e "${dir_or_file}/target/" ]; then
+                                        mv ${dir_or_file}/target/ ${dir_or_file}/build/
+                                    fi
+                                    if  [ -e "${dir_or_file}/build/classes" ]; then
+                                        className=$(echo $line | sed 's/\.java/\.class/')
+                                        testClassPath="/src/test/java/"
+                                        classPath=${className#*src/main/java/}
+                                        if [[ $className == *$testClassPath* ]]; then
+                                            classPath=${className#*src/test/java/}
+                                            cd  $dir_or_file && cp -rf --parents build/classes/$classPath $sourceUrl/build/classes/
+                                        else
+                                            echo "$dir_or_file/classes/$classPath"
+                                            cd  $dir_or_file && cp -rf --parents build/classes/$classPath $sourceUrl/build/classes/
+                                        fi
+                                    fi
+                                 fi
+                            done
+                        done  
+                        # 执行sonar差量扫描，再次判断是否需要扫描
+                        if [  "${needDiff}" == "true" ]; then
+                            chmod a+x /usr/local/bin/sonar-scanner
+                            echo "删除test文件"
+                            rm -rf ${WORKSPACE}/sonar/src/target/test
+                            # 执行扫描
+                            cd $sourceUrl
+                            /usr/local/bin/sonar-scanner \
+                           -Dsonar.host.url=$(params.SONAR_HOST_URL) \
+                           -Dsonar.login=$(params.SONAR_LOGIN) \
+                           -Dsonar.projectKey=$(params.projectKey) \
+                           -Dsonar.projectName=$(params.projectName) \
+                           -Dsonar.projectVersion=$(params.version) \
+                           -Dsonar.branch.name=$(params.branch) \
+                           -Dsonar.sources=src \
+                           -Dsonar.java.binaries=build/classes \
+                           -Dsonar.exclusions=$(params.exclude)\
+                           -Dsonar.sourceEncoding=UTF-8 \
+                           -Dsonar.analysis.buildNumber=$(params.buildNum) \
+                           -Dsonar.analysis.sonarNumber=$(params.sonarServerKey) \
+                           -Dsonar.analysis.checkPointNumber=$(params.checkPoint) \
+                           -Dsonar.analysis.version=$(params.version) \
+                           -Dsonar.analysis.productNumber=$(params.productNumber) \
+                           -Dsonar.analysis.moduleName=$(params.moduleName) \
+                           -Dsonar.analysis.pipelineRunID=$(params.pipelineRunID) \
+                           -Dsonar.analysis.cspTaskId=$(params.cspTaskId)
+                        fi
+                    else
+                        echo "无法获取到class文件，请仔细检查源码制品库情况！"
+                        exit 1
+                    fi
+                   
+                 fi
+              fi
+           else
+              echo "如果分支间不存在有差异的java文件，不启动sonar扫描"   
+              needDiff="false"
+           fi  
+        else
+           echo "当前源码库没有java文件"
+           needDiff="false"
+        fi
+        echo -n "${needDiff}" > $(results.needDiff.path)

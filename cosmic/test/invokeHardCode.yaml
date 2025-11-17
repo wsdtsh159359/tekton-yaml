@@ -1,0 +1,31 @@
+apiVersion: tekton.dev/v1beta1
+kind: PipelineRun
+metadata:
+  name: invoke-hardcode-server
+  namespace: tekton-pipelines
+spec:
+  pipelineRef:
+    name: git-clone-auth-pipeline
+  podTemplate:
+    nodeSelector:
+      use: build
+  params:
+    - name: branch
+      value: master
+    - name: scmUrl
+      value: http://gitlab.kingdee.com/cicd/git-auth-clone.git
+  workspaces:
+    - name: shared-workspace
+      subPath: source
+      persistentVolumeClaim:
+        claimName: cosmic-source-claim
+    - name: dockerconfig
+      secret:
+        secretName: dockerconfig
+    - name: kubeconfig
+      secret:
+        secretName: k8s-kubeconfig
+
+
+
+

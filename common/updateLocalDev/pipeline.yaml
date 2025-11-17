@@ -1,0 +1,50 @@
+apiVersion: tekton.dev/v1beta1
+kind: Pipeline
+metadata:
+  namespace: tekton-pipelines
+  name: update-local-dev-pipeline
+spec:
+  params:
+    - name: runId
+    - name: taskId
+    - name: serviceUrl
+    - name: domainName
+    - name: featureName
+    - name: bosCurrentVersion
+  tasks:
+    - name: update-local-dev
+      taskRef:
+        name: update-local-dev-task
+      params:
+        - name: serviceUrl
+          value: $(params.serviceUrl)
+        - name: domainName
+          value: $(params.domainName)
+        - name: featureName
+          value: $(params.featureName)
+        - name: bosCurrentVersion
+          value: $(params.bosCurrentVersion)
+  finally:
+    - name: callback-pipeline
+      params:
+        - name: runId
+          value: $(params.runId)
+        - name: taskId
+          value: $(params.taskId)
+        - name: aggregateTasksStatus
+          value: "$(tasks.status)"
+        - name: serviceUrl
+          value: $(params.serviceUrl)
+      taskSpec:
+        params:
+          - name: runId
+          - name: taskId
+          - name: aggregateTasksStatus
+          - name: serviceUrl
+        steps:
+          - image: 172.17.54.12:1180/open-source/ubuntu:20230713
+            name: invoke-interface
+            script: |
+              aggregateTasksStatus=$(params.aggregateTasksStatus)
+              curl -X POST "$(params.serviceUrl)/build-metadata/callback/pipeline/withOutCommonParams" -H "accept: */*" -H "Content-Type: application/json" -d "{ \"aggregateTasksStatus\": \"${aggregateTasksStatus}\", \"runId\": \"$(params.runId)\", \"taskId\": \"$(params.taskId)\"}"
+              

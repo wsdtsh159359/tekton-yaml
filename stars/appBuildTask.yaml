@@ -1,0 +1,244 @@
+apiVersion: tekton.dev/v1beta1
+kind: Task
+metadata:
+  name: stars-app-build
+  namespace: tekton-pipelines
+spec:
+  description: >-
+    这个Task用于星辰业务应用构建，包括java代码、元数据。任务模版负责人：高伟，工号47205
+  results:
+    - name: commitDate
+      description: 提交时间
+    - name: email
+      description: 提交邮箱
+    - name: authorName
+      description: 提交人名称
+    - name: appImageName
+      description: 应用镜像名称
+    - name: bosVersion
+      description: 应用镜像平台版本号
+    - name: longCommitId
+      description: 源代码提交记录长Id
+    - name: dmArtifactsPath
+      description: 元数据包存储路径
+  volumes:
+    - name: gradle-pv
+      persistentVolumeClaim:
+        claimName: xc-gradle-pvc-claim
+  workspaces:
+    - name: xc-dockerconfig
+      mountPath: /kaniko/.docker
+    - name: source
+      mountPath: /var/kingdee/xc
+  params:
+    - name: "runId"
+    - name: "taskId"
+    - name: "productNum"
+    - name: "buildType"
+    - name: "updateArtifactsUrl"
+    - name: "updateProcessUrl"
+    - name: "updateResultUrl"
+    - name: "codeSourceUrl"
+    - name: "unittestSourceUrl"
+    - name: "buildImageVersion"
+    - name: "scriptUrl"
+    - name: "scriptBranch"
+    - name: "cloudName"
+    - name: "appName"
+    - name: "branch"
+    - name: "runType"
+    - name: "scmUrl"
+    - name: "buildNum"
+    - name: "buildTime"
+    - name: "buildEnv"
+    - name: "isStartCspScan"
+    - name: "triggerName"
+      default: "pipeline"
+    - name: "currentDayLogUrl"
+      default: "Null"
+    - name: "phone"
+      default: "17299999999"
+  steps:
+  - name: clone
+    image: 172.17.54.12:1180/tekton/git-init:v0.26.0
+    workingDir: $(workspaces.source.path)/$(params.cloudName)-$(params.appName)/$(params.branch)/$(params.buildNum)
+    script: |
+        #!/bin/sh
+        echo "172.17.201.39  gitlab.kingdee.com">>/etc/hosts
+        git config --global --unset http.proxy
+        set -eu -o pipefail
+        CHECKOUT_DIR="./"
+        /ko-app/git-init \
+              -url "$(params.scmUrl)" \
+              -revision "$(params.branch)" \
+              -path "$CHECKOUT_DIR" \
+              -sslVerify="false"
+        commitId=`git rev-parse --short HEAD`
+        longcommitId=`git rev-parse HEAD`
+        appname=$(basename `git rev-parse --show-toplevel`)
+        email=`git log --pretty=format:"%ce" -n1`
+        echo "${commitId}">./commitId.txt
+        echo "${longcommitId}">./longcommitId.txt
+        echo "${email}">./email.txt
+        echo "${appname}">./appname.txt
+  - name: update-build-process-info
+    image: 172.17.54.12:1180/tekton/python:20230802
+    workingDir: /workspace
+    command: [ "/tmp/xcRun.sh" ]
+    args:
+      - "$(params.runId)"
+      - "$(params.taskId)"
+      - "$(params.buildNum)"
+      - "$(params.buildImageVersion)"
+      - "$(params.scriptUrl)"
+      - "$(params.scriptBranch)"
+      - "devopsPipeline"
+      - "$(params.updateProcessUrl)"
+      - "$(workspaces.source.path)/$(params.cloudName)-$(params.appName)/$(params.branch)/$(params.buildNum)"
+  - name: pull-script
+    image: 172.17.54.12:1180/open-source/alpine/git:v2.24.3
+    workingDir: /workspace
+    script: |
+        #!/usr/bin/env ash
+        set -xe
+        ls -a
+        mkdir - p script
+        cd ./script&&git clone $(params.scriptUrl) -b release-gw
+        scriptCommitId=`cd ./tekton&&git rev-parse HEAD`
+        pwd
+        echo "${scriptCommitId}">../scriptCommitId.txt
+  - name: csp-scan
+    image: 172.17.54.12:1180/tekton/python:383-trace
+    workingDir: /workspace
+    script: |
+        #!/bin/sh
+        set -e
+        commitId=`cat $(workspaces.source.path)/$(params.cloudName)-$(params.appName)/$(params.branch)/$(params.buildNum)/longcommitId.txt`
+        email=`cat $(workspaces.source.path)/$(params.cloudName)-$(params.appName)/$(params.branch)/$(params.buildNum)/email.txt`
+        appname=`cat $(workspaces.source.path)/$(params.cloudName)-$(params.appName)/$(params.branch)/$(params.buildNum)/appname.txt`
+        #if [ "$(params.isStartCspScan)" == "true" ];then
+        canCiStart="true"
+        echo $(params.branch)
+        python3 ./script/tekton/cosmic/stars_common/cspScan.py $(params.cloudName)-$(params.appName) ${canCiStart} $(params.buildImageVersion) $commitId "null" $(params.buildNum) "null" "null" $(params.branch) "jdyV7" $email $(params.runType)
+#        if [ $(params.runType) == tag ]; then
+#          #echo "tag:$(params.branch)"
+#          #result=$(echo $(params.branch) | grep "^[a-zA-Z]+\d{4}$")
+#          #if [ "$result" != "" ]; then
+#          canCiStart="true"
+#          #fi
+#        else
+#          result=$(echo $(params.branch) | grep "^asr-.*")
+#          if [ "$result" != "" ];then
+#              canCiStart="true"
+#          fi
+#          python3 ./script/tekton/cosmic/stars_common/cspScan.py $(params.cloudName)-$(params.appName) ${canCiStart} "v5008" $commitId "null" $(params.buildNum) "null" "null" $(params.branch) "jdyV7" $email $(params.runType)
+#        fi
+        #else
+        #      echo "非指定分支或tag不开启fortify及dependcy check扫描！"
+        #fi
+  - name: app-build
+    image: 172.17.54.12:1180/xc/gradlejdk17:v0005
+    workingDir: $(workspaces.source.path)/$(params.cloudName)-$(params.appName)/$(params.branch)/$(params.buildNum)
+    script: |
+        #!/usr/bin/env bash
+        set -e
+        echo "开始构建"
+        commitId=`cat commitId.txt`
+        echo "commitId:${commitId}"
+        $(workspaces.source.path)/xcbuild/run.sh $(params.appName) $commitId $(params.branch) $(params.branch) $(workspaces.source.path)/$(params.cloudName)-$(params.appName)/$(params.branch)/$(params.buildNum)/ $(params.buildEnv)
+        echo "_____________________"
+        appImageName=`cat appImageName.txt`
+        echo "当前镜像名称:appImageName:${appImageName}"
+        echo -n "${appImageName}" > $(results.appImageName.path)   
+        bosVersion=`cat bosversion.txt`
+        echo -n "${bosVersion}" > $(results.bosVersion.path)
+        longCommitId=`cat $(workspaces.source.path)/$(params.cloudName)-$(params.appName)/$(params.branch)/$(params.buildNum)/longcommitId.txt`
+        echo -n "${longCommitId}" > $(results.longCommitId.path)
+  - name: xc-meta-build
+    image: 172.17.54.12:1180/xc/metabuild:v5002
+    workingDir: $(workspaces.source.path)/$(params.cloudName)-$(params.appName)/$(params.branch)/$(params.buildNum)
+    script: |
+        #!/usr/bin/env bash
+        set -xe
+        echo "开始元数据构建"
+        commitId=`cat commitId.txt`
+        echo "commitId:${commitId}"
+        $(workspaces.source.path)/xcbuild/runmeta.sh $(params.appName) $commitId $(params.branch) $(params.branch) $(workspaces.source.path)/$(params.cloudName)-$(params.appName)/$(params.branch)/$(params.buildNum)/ $(params.buildEnv)
+        # dmArtifactsPath=`cat dmArtifactsPath.txt`
+        echo -n "null" > $(results.dmArtifactsPath.path)
+  - name: create-resource-zip
+    image: 172.17.54.12:1180/devops/build:sunJdk1.8
+    workingDir: $(workspaces.source.path)/$(params.cloudName)-$(params.appName)/$(params.branch)/$(params.buildNum)
+    script: |
+        #!/usr/bin/env bash  
+        if [  -d "code/" ]; then
+            echo "开始压缩应用源码包"1
+            zip -rq resource.zip code
+        else
+            echo "当前应用没有java业务代码"
+        fi
+        if [  -d "unittest/code/" ]; then
+             echo "开始压缩单元测试应用源码包"
+             cd unittest&&zip -rq test-resource.zip *&&mv test-resource.zip ../
+        else
+             echo "当前应用没有单元测试代码"
+        fi
+  - name: xc-upload-artifacts-zip
+    image: 172.17.54.12:1180/devops/jfrog-cli:20241220
+    workingDir: $(workspaces.source.path)/$(params.cloudName)-$(params.appName)/$(params.branch)/$(params.buildNum)
+    volumeMounts:
+      - name: gradle-pv
+        mountPath: /gradle-cache
+        subPath: xc/jdk17/$(params.cloudName)-$(params.appName)/$(params.branch)
+    script: |
+      #!/bin/sh
+      set -e
+      # 定义应用和分支特定的构建信息文件路径
+      APP_BUILD_INFO_DIR="/gradle-cache/build_info/$(params.appName)/$(params.branch)"
+      APP_BUILD_INFO_FILE="${APP_BUILD_INFO_DIR}/last_build"
+      CURRENT_BUILD_NUM=$(params.buildNum)
+      # 创建应用分支构建信息目录（如果不存在）
+      mkdir -p "$APP_BUILD_INFO_DIR"
+      # 检查是否存在该应用该分支的上次构建信息
+      if [ -f "$APP_BUILD_INFO_FILE" ]; then
+          # 读取该应用该分支上次的 buildNum
+          LAST_BUILD_NUM=$(cat "$APP_BUILD_INFO_FILE")
+          # 比较当前 buildNum 和上次 buildNum
+          if [ "$CURRENT_BUILD_NUM" -gt "$LAST_BUILD_NUM" ]; then
+              echo "当前应用 $(params.appName) 分支 $(params.branch) 的构建编号 $CURRENT_BUILD_NUM 大于上次构建编号 $LAST_BUILD_NUM，继续上传"
+          else
+              echo "警告：当前应用 $(params.appName) 分支 $(params.branch) 的构建编号 $CURRENT_BUILD_NUM 小于或等于上次构建编号 $LAST_BUILD_NUM"
+              echo "跳过上传，避免覆盖较新的制品"
+              exit 0
+          fi
+      else
+          echo "首次检测到应用 $(params.appName) 分支 $(params.branch) 的构建，没有历史构建记录，继续上传"
+      fi
+      if [  -d "unittest/code/" ]; then
+           /usr/local/jfrog rt u "./test-resource.zip" "xc-resource-repo/$(params.appName)/$(params.branch)/" --server-id="source"
+      fi
+      if [  -d "code/" ]; then
+           /usr/local/jfrog rt u "./resource.zip" "xc-resource-repo/$(params.appName)/$(params.branch)/" --server-id="source"
+      fi
+      # 上传成功后，写入当前 buildNum 到应用分支特定的文件中
+      echo "$CURRENT_BUILD_NUM" > "$APP_BUILD_INFO_FILE"
+      echo "已更新应用 $(params.appName) 分支 $(params.branch) 的最后构建编号为: $CURRENT_BUILD_NUM"
+  - name: update-artifacts-info
+    image: 172.17.54.12:1180/tekton/update-stars-artifacts-info:20231128
+    workingDir: $(workspaces.source.path)/$(params.cloudName)-$(params.appName)/$(params.branch)/$(params.buildNum)
+    script: |
+      #!/bin/sh
+      set -e
+      if [  -d "code/" ]; then
+         appImageName=`cat appImageName.txt`
+      else
+         appImageName=" "
+      fi
+      # 判断是否有元数据
+      if [  -d "datamodel/" ]; then
+         dmZipName="$(params.cloudName)-$(params.appName)-dm-1.x.zip"
+      else
+         dmZipName=" "
+      fi
+      python3 /tmp/updateStarsArtifactsInfo.py "$(params.runId)" "$(params.taskId)" "$(params.buildNum)"  "$(params.updateArtifactsUrl)" "${appImageName}" "${dmZipName}"   
+  

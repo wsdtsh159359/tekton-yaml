@@ -1,0 +1,41 @@
+apiVersion: tekton.dev/v1beta1
+kind: Task
+metadata:
+  name: starry-sky-flagship-save-container
+  namespace: tekton-pipelines
+spec:
+  description: >-
+    这个Task用于星空旗舰应用创建云容器。任务模版负责人：高伟，工号47205
+  params:
+    - name: cloudName
+    - name: appName
+    - name: scriptUrl
+    - name: scriptBranch
+  steps:
+    - name: pull-script
+      image: 172.17.54.12:1180/open-source/alpine/git:v2.24.3
+      workingDir: /workspace
+      script: |
+        #!/usr/bin/env ash
+        set -xe
+        echo "172.17.54.139  gitlab.kingdee.com">>/etc/hosts
+        mkdir - p script
+        cd ./script&&git clone $(params.scriptUrl) -b $(params.scriptBranch)
+    - name: create-container
+      image: 172.17.54.12:1180/tekton/python:383-trace
+      workingDir: /workspace
+      script: |
+        #!/bin/sh
+        set -e
+        echo "暂不创建任何容器"
+        #echo "120.92.44.77  api.kingdee.com">>/etc/hosts
+        #echo "**********************************"
+        #echo "          "
+        #echo "###################################"
+        #echo "创建master-smoke冒烟容器"
+        #python3 ./script/tekton/cosmic/common/saveCloudContainer.py "master" "master_smoke" "$(params.cloudName)" "$(params.appName)"  "http://xkci.kingdee.com:31000/artifactory/cosmic-cd/patch/smoke/prepare/runtime/appstore/"
+        #echo "###################################"
+        #echo "          "
+        #echo "创建baseline-smoke冒烟容器"
+        #echo "&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&"
+        #python3 ./script/tekton/cosmic/common/saveCloudContainer.py "baseline" "baseline_smoke" "$(params.cloudName)" "$(params.appName)"  "http://xkci.kingdee.com:31000/artifactory/cosmic-cd/baseline/smoke/prepare/runtime/appstore"

@@ -1,0 +1,87 @@
+apiVersion: tekton.dev/v1beta1
+kind: Task
+metadata:
+  name: stars-app-build
+  namespace: tekton-pipelines
+spec:
+  description: >-
+    这个Task用于星辰业务应用构建，包括java代码、元数据。任务模版负责人：高伟，工号47205
+  results:
+    - name: commitDate
+      description: 提交时间
+    - name: email
+      description: 提交邮箱
+    - name: authorName
+      description: 提交人名称
+    - name: appImageName
+      description: 应用镜像名称
+    - name: bosVersion
+      description: 应用镜像平台版本号
+    - name: dmArtifactsPath
+      description: 元数据制品路径
+  workspaces:
+    - name: xc-dockerconfig
+      mountPath: /kaniko/.docker
+    - name: source
+      mountPath: /var/kingdee/xc
+  params:
+    - name: "runId"
+    - name: "taskId"
+    - name: "productNum"
+    - name: "buildType"
+    - name: "updateArtifactsUrl"
+    - name: "updateProcessUrl"
+    - name: "updateResultUrl"
+    - name: "codeSourceUrl"
+    - name: "unittestSourceUrl"
+    - name: "buildImageVersion"
+    - name: "scriptUrl"
+    - name: "scriptBranch"
+    - name: "cloudName"
+    - name: "appName"
+    - name: "branch"
+    - name: "scmUrl"
+    - name: "buildNum"
+    - name: "buildTime"
+    - name: "isStartCspScan"
+    - name: "triggerName"
+      default: "pipeline"
+    - name: "currentDayLogUrl"
+      default: "Null"
+    - name: "phone"
+      default: "17299999999"
+  steps:
+    - name: clone
+      image: 172.17.54.12:1180/tekton/git-init:v0.26.0
+      workingDir: $(workspaces.source.path)/$(params.cloudName)-$(params.appName)/$(params.branch)/$(params.buildNum)
+      script: |
+        #!/bin/sh
+        echo "172.17.54.139  gitlab.kingdee.com">>/etc/hosts
+        git config --global --unset http.proxy
+        set -eu -o pipefail
+        CHECKOUT_DIR="./"
+        /ko-app/git-init \
+              -url "$(params.scmUrl)" \
+              -revision "$(params.branch)" \
+              -path "$CHECKOUT_DIR" \
+              -sslVerify="false"
+        commitId=`git rev-parse --short HEAD`
+        email=`git log --pretty=format:"%ce" -n1`
+        echo "${commitId}">./commitId.txt
+        echo "${email}">/email.txt
+    - name: app-build
+      image: 172.17.54.12:1180/xc/gradlebuild:v5008
+      workingDir: $(workspaces.source.path)/$(params.cloudName)-$(params.appName)/$(params.branch)/$(params.buildNum)
+      script: |
+        #!/usr/bin/env bash
+        set -e
+        echo "开始构建"
+        commitId=`cat commitId.txt`
+        echo "commitId:${commitId}"
+        $(workspaces.source.path)/xcbuild/run.sh $(params.appName) $commitId $(params.branch) $(params.branch) $(workspaces.source.path)/$(params.cloudName)-$(params.appName)/$(params.branch)/$(params.buildNum)/
+        echo "_____________________"
+        appImageName=`cat appImageName.txt`
+        echo "当前镜像名称:appImageName:${appImageName}"
+        echo -n "${appImageName}" > $(results.appImageName.path)   
+        bosVersion=`cat bosversion.txt`
+        echo -n "${bosVersion}" > $(results.bosVersion.path)

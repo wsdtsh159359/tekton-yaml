@@ -1,0 +1,21 @@
+apiVersion: tekton.dev/v1beta1
+kind: TaskRun
+metadata:
+  name: fi-calx-clean
+  namespace: tekton-pipelines
+spec:
+  workspaces:
+    - name: source
+      persistentVolumeClaim:
+        claimName: cosmic-source-claim
+  params:
+    - name: cloudName
+      value: fi
+    - name: appName
+      value: calx
+    - name: branch
+      value: patch
+    - name: buildNum
+      value: "1650265454851"
+  taskRef:
+    name: clean-workspace

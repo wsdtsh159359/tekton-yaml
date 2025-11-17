@@ -1,0 +1,260 @@
+apiVersion: tekton.dev/v1beta1
+kind: Task
+metadata:
+  name: starry-sky-flagship-app-compile
+  namespace: tekton-pipelines
+spec:
+  description: >-
+    这个Task用于星空旗舰应用构建，包括java代码、元数据。任务模版负责人：高伟，工号47205
+  results:
+    - name: commitDate
+      description: 提交时间
+    - name: email
+      description: 提交邮箱
+    - name: authorName
+      description: 提交人名称
+  volumes:
+    - name: gradle-pv
+      persistentVolumeClaim:
+        claimName: gradle-pvc
+  params:
+    - name: runId
+      description: "devops流水线运行ID"
+    - name: taskId
+      description: "devops流水线任务ID"
+    - name: invokeType
+    - name: packageType
+      description: "打包类型:all/app/dm"
+    - name: includeUnittest
+      description: "是否需要单元测试打包"
+    - name: includeDemo
+      description: "是否需要Demo打"
+    - name: webappScope
+      default: "false"
+      description: "webapp打包参数"
+    - name: buildTime
+      description: "构建开始时间yyyy-MM-ss HH:mm:ss"
+    - name: triggerName
+      description: "触发人名称"
+    - name: uploadPath
+      description: "上传路径"
+    - name: artifactoryUrl
+      description: "制品地址"
+    - name: buildImageVersion
+      description:  "构建版本号"
+    - name: scriptUrl
+      description:  "脚本库地址"
+    - name: scriptBranch
+      description:  "使用的脚本分支"
+    - name: cloudName
+      description:  "云名称"
+    - name: appName
+      description:  "应用名称"
+    - name: sql_build_version
+      description:  "sql版本"
+    - name: branch
+      description:  "分支名称"
+    - name: scmUrl
+      description:  "源码库地址"
+    - name: buildNum
+      description:  "构建编号"
+    - name: jfrogKey
+      description:  "制品库标识"
+    - name: dlType
+      description:  "下载依赖类型develop/hotfix"
+    - name: dependcyFeatureName
+      description:  "下载依赖feature名称:devxk/patchxk/feature_sit....."
+    - name: updateProcessUrl
+      description:  "构建服务接口地址，告诉构建服务tekton已经启动"
+    - name: updateArtifactsUrl
+      description:  "构建服务接口地址，更新构建服务制品zip信息"
+    - name: buildType
+      description:  "构建类型build/review"
+    - name: productNum
+      description:  "产品编码"
+      default: "XKQJB"
+    - name: targetBranch
+      default: "null"
+    - name: logLevel
+      description: "日志等级"
+      default: "default"
+  steps:
+    - name: clone
+      image: 172.17.54.12:1180/tekton/git-init:v0.26.0
+      workingDir: /workspace/$(params.appName)
+      script: |
+        #!/bin/sh
+        echo "172.17.201.39  gitlab.kingdee.com">>/etc/hosts
+        echo "<a>http://gitlab.kingdee.com</a>"
+        git config --global --unset http.proxy
+        set -eu -o pipefail
+        CHECKOUT_DIR="./"
+        /ko-app/git-init \
+              -url "$(params.scmUrl)" \
+              -revision "$(params.branch)" \
+              -path "$CHECKOUT_DIR" \
+              -sslVerify="false"
+        commitId=`git rev-parse HEAD`
+        email=`git log --pretty=format:"%ce" -n1`
+        echo "${commitId}">../commitId.txt
+        echo "${email}">../email.txt
+    - name: pull-script
+      image: 172.17.54.12:1180/open-source/alpine/git:v2.24.3
+      workingDir: /workspace
+      script: |
+        #!/usr/bin/env ash
+        set -xe
+        ls -a
+        mkdir - p script
+        cd ./script&&git clone $(params.scriptUrl) -b $(params.scriptBranch)
+        scriptCommitId=`cd ./tekton&&git rev-parse HEAD`
+        echo "${scriptCommitId}">../scriptCommitId.txt
+    - name: pull-dependcy-jar
+      image: 172.17.54.12:1180/devops/jfrog-cli:20251106
+      workingDir: /workspace/$(params.appName)
+      script: |
+        #!/bin/sh
+        set -xe
+        # 读取package.json文件，下载应用依赖
+        if [ ! -f "./code/package.json" ]; then
+             echo "当前应用构建不需要下载依赖jar"
+        else
+             mkdir -p repository
+             spec=`python2 ../script/tekton/cosmic/common/aql_download_new.py ./code/package.json "$(params.dlType)" "$(params.dependcyFeatureName)" "/workspace/$(params.appName)/repository"`
+             /usr/local/jfrog rt dl  --threads=10  --server-id=$(params.jfrogKey) --spec="./downSpec.json" --flat=true
+        fi
+    - name: app-build
+      image: 172.17.54.12:1180/xkqj/build:$(params.buildImageVersion)
+      workingDir: /workspace/$(params.appName)
+      script: |
+        #!/usr/bin/env bash
+        set -e
+        # 计算基于参数的缓存路径
+        CACHE_SUBPATH="xk/jdk17/$(params.cloudName)-$(params.appName)/$(params.branch)"
+        CACHE_DIR="/gradle-cache/$CACHE_SUBPATH"
+        SUCCESS_FILE="$CACHE_DIR/success.txt"
+        BUILD_LOCK_FILE="$CACHE_DIR/build.lock"
+        
+        # 创建缓存目录（如果不存在）
+        echo "创建缓存目录: $CACHE_DIR"
+        mkdir -p "$CACHE_DIR"
+        
+        # 检查构建锁文件是否存在（防止并发构建）
+        if [ -f "$BUILD_LOCK_FILE" ]; then
+            echo "⚠️ 构建锁文件存在，可能有其他构建正在进行..."
+            echo "等待 30 秒..."
+            sleep 30
+        fi
+        
+        # 创建构建锁文件
+        touch "$BUILD_LOCK_FILE"
+        echo "🔒 创建构建锁文件: $BUILD_LOCK_FILE"
+        
+        # 检查是否需要执行构建
+        BUILD_REQUIRED=true
+        if [ -f "$SUCCESS_FILE" ]; then
+            # 读取上次成功构建时间
+            last_success=$(cat "$SUCCESS_FILE")
+            current_time=$(date +%s)
+            time_diff=$((current_time - last_success))
+            cache_hours=8
+            cache_seconds=$((cache_hours * 3600))
+        
+            echo "ℹ️ 上次成功构建时间: $(date -d @$last_success)"
+            echo "ℹ️ 当前时间: $(date)"
+            echo "ℹ️ 时间差: $time_diff 秒 (缓存阈值: $cache_seconds 秒)"
+        
+            if [ $time_diff -lt $cache_seconds ]; then
+                echo "✅ 构建缓存有效（小于 $cache_hours 小时），跳过构建"
+                BUILD_REQUIRED=false
+            else
+                echo "🔄 构建缓存过期，需要重新构建"
+            fi
+        else
+            echo "ℹ️ 未找到成功构建记录，需要执行构建"
+        fi
+        # 执行构建（如果需要）
+        if [ "$BUILD_REQUIRED" = true ]; then
+            echo "🚀 开始执行构建..."
+            echo "172.17.201.20 cicd.kingdee.com">>/etc/hosts
+            commitId=`cat ../commitId.txt`
+            ls -a
+            cd /workspace/$(params.appName)
+            if [  -d "repository/biz" ]; then
+               mkdir -p /home/jenkins/biz
+               cp -rf repository/biz/*.jar /home/jenkins/biz/||true
+            fi
+            if [  -d "repository/bos" ]; then
+               mkdir -p /home/jenkins/bos
+               cp -rf repository/bos/*.jar /home/jenkins/bos/||true
+            fi
+            if [  -d "repository/trd" ]; then
+               mkdir -p /home/jenkins/trd
+               cp -rf repository/trd/*.jar /home/jenkins/trd/||true
+            fi
+            if [  -d "repository/unittest" ]; then
+               mkdir -p /home/jenkins/build-unittest/biz
+               cp -rf repository/unittest/*.jar /home/jenkins/build-unittest/biz||true
+            fi
+            chmod +x ../script/tekton/cosmic/biz/jdk17Compile/appCompile.sh
+            formatDate=`git log --pretty=format:"%ad" -n1 --date=format:'%Y-%m-%d %H:%M:%S'`
+            commitDate=`date -d "${formatDate}" +%s`
+            email=`git log --pretty=format:"%ce" -n1`
+            triggerName=$(params.triggerName)
+            authorName=`git log --pretty=format:"%an" -n1`
+            tee $(results.commitDate.path)
+            echo -n "$commitDate" > $(results.commitDate.path)
+            echo -n "$email" > $(results.email.path)
+            echo -n "$authorName" > $(results.authorName.path)
+            # 根据打包类型选择生成的zip包
+            if [  "$(params.packageType)" == "all" ];then
+               needDm="true"
+               needJar="true"
+            elif [  "$(params.packageType)" == "datamodel" ];then
+               needDm="true"
+            else
+               needJar="true"
+               needDm="false"
+            fi
+            ../script/tekton/cosmic/biz/jdk17Compile/appCompile.sh $(params.cloudName)-$(params.appName) /workspace/$(params.appName) $needDm /workspace/script/tekton/cosmic/bos-upgrade-1.0.jar /workspace/$(params.appName)/datamodel/$(params.cloudName) $(params.branch) $(params.sql_build_version) 172.17.54.12:1180/xkqj/build:$(params.buildImageVersion) $(params.buildNum) $commitId $(params.cloudName) $(params.appName) $(params.scmUrl) $triggerName $(params.logLevel)
+            if [  -d "unittest/code" ]; then
+                   echo "  ******************"
+                   echo "【开始单元测试代码编译打包】"
+                   if [  "$(params.includeUnittest)" == "true" ];then
+                        if [  -d "repository/unittest" ]; then
+                                   mkdir -p /home/jenkins/build-unittest/biz
+                                   cp -rf repository/unittest/*.jar /home/jenkins/build-unittest/biz/
+                        fi
+                        chmod a+x ../script/tekton/cosmic/biz/jdk17Compile/unittestCompile.sh
+                        testModuleName=biz-$(params.cloudName)-$(params.appName)-unittest
+                        ../script/tekton/cosmic/biz/jdk17Compile/unittestCompile.sh $(params.cloudName)-$(params.appName) $testModuleName /workspace/$(params.appName) true /workspace/script/tekton/cosmic/bos-upgrade-1.0.jar /workspace/$(params.appName)/unittest/datamodel $(params.sql_build_version) $(params.cloudName)
+                   fi
+            else
+               echo "当前应用没有单元测试代码需要构建"
+            fi
+            # 检查构建是否成功
+            if [ $? -eq 0 ]; then
+                echo "🎉 构建成功!"
+                if [ ! -d "$CACHE_DIR" ]; then   
+                       mkdir -p "$CACHE_DIR"  
+                fi
+                # 记录成功构建时间
+                date +%s > "$SUCCESS_FILE"
+                echo "📝 更新成功构建时间: $(cat "$SUCCESS_FILE")"
+            else
+                echo "❌ 构建失败!"
+                # 构建失败时不更新成功时间文件
+            fi
+        else
+            echo "⏭️ 跳过构建步骤"    
+        fi
+        # 清理构建锁文件
+        rm -f "$BUILD_LOCK_FILE"
+        echo "🔓 移除构建锁文件"
+        
+        # 总是成功退出（即使跳过构建）
+        exit 0
+      volumeMounts:
+        - name: gradle-pv
+          mountPath: /gradle-cache
+          subPath: xk/jdk17/$(params.cloudName)-$(params.appName)/$(params.branch)

@@ -1,0 +1,42 @@
+apiVersion: tekton.dev/v1beta1
+kind: PipelineRun
+metadata:
+   name: build-agent
+   namespace: tekton-pipelines
+spec:
+  pipelineRef:
+    name: micro-service-pipeline
+  params:
+    - name: url
+      value: http://gitlab.kingdee.com/cicd/micro-service.git
+    - name: revision
+      value: master
+    - name: sslVerify 
+      value: "false"  
+    - name: moduleName
+      value: build-agent
+    - name: imageUrl
+      value: 172.17.54.12:1180/devops
+    - name: imageTag
+      value: "1"
+    - name: pathToYamlFile
+      value: src/main/resources/deploy/prod/deploy.yaml
+  workspaces:
+    - name: shared-workspace
+      subPath: source
+      persistentVolumeClaim:
+        claimName: maven-source-claim
+    - name: maven-repo
+      subPath: repo
+      persistentVolumeClaim:
+        claimName: maven-source-claim 
+    - name: dockerconfig
+      secret:
+        secretName: dockerconfig
+    - name: kubeconfig
+      secret:
+        secretName: k8s-kubeconfig
+
+
+
+

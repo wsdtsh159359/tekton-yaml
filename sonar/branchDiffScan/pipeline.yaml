@@ -1,0 +1,167 @@
+apiVersion: tekton.dev/v1beta1
+kind: Pipeline
+metadata:
+  namespace: tekton-pipelines
+  name: cosmic-sonar-diff-scan-pipeline
+spec:
+  params:
+    - name: SONAR_HOST_URL
+      description: sonarqube服务端地址
+    - name: SONAR_LOGIN
+      description: sonarqube登陆凭证
+    - name: repoUrl
+      description: 源码库地址
+    - name: codeUrl
+      description: "java代码"
+    - name: classUrl
+      description: "class文件"
+    - name: projectKey
+      description: 项目标识
+    - name: projectName
+      description: 项目名称
+    - name: moduleName
+      description: 应用名称
+    - name: version
+      description: 项目版本
+    - name: branch
+      description: 源分支名称
+    - name: targetBranch
+      description: 目标分支名称
+    - name: buildNum
+      description: 构建编号
+    - name: sonarServerKey
+      description: sonarqube服务ID
+    - name: checkPoint
+      description: 质量门禁检查点
+    - name: productNumber
+      description: 产品编码
+    - name: pipelineRunID
+      description: 流水线运行ID
+    - name: cspTaskId
+      description: 扫描任务ID
+    - name: image
+      description: 扫描任务ID
+    - name: callbackUrl
+      description: 回调地址
+  tasks:
+    - name: sonar-scanner
+      taskRef:
+        name: sonarqube-branch-diff-scanner
+      params:
+        - name: SONAR_HOST_URL
+          value: $(params.SONAR_HOST_URL)
+        - name: SONAR_LOGIN
+          value: $(params.SONAR_LOGIN)
+        - name: repoUrl
+          value: $(params.repoUrl)
+        - name: codeUrl
+          value: $(params.codeUrl)
+        - name: classUrl
+          value: $(params.classUrl)
+        - name: SONAR_HOST_URL
+          value: $(params.SONAR_HOST_URL)
+        - name: projectKey
+          value: $(params.projectKey)
+        - name: projectName
+          value: $(params.projectName)
+        - name: moduleName
+          value: $(params.moduleName)
+        - name: version
+          value: $(params.version)
+        - name: branch
+          value: $(params.branch)
+        - name: targetBranch
+          value: $(params.targetBranch)
+        - name: buildNum
+          value: $(params.buildNum)
+        - name: sonarServerKey
+          value: $(params.sonarServerKey)
+        - name: checkPoint
+          value: $(params.checkPoint)
+        - name: productNumber
+          value: $(params.productNumber)
+        - name: pipelineRunID
+          value: $(params.pipelineRunID)
+        - name: cspTaskId
+          value: $(params.cspTaskId)
+        - name: image
+          value: $(params.image)
+  finally:
+    - name: invoke-csp-record
+      params:
+        - name: cspTaskId
+          value: $(params.cspTaskId)
+        - name: scanStatus
+          value: "$(tasks.sonar-scanner.status)"
+        - name: callbackUrl
+          value: $(params.callbackUrl)
+        - name: needDiff
+          value: $(results.needDiff.path)
+      taskSpec:
+        params:
+          - name: scanStatus
+          - name: cspTaskId
+          - name: callbackUrl
+          - name: needDiff
+        steps:
+          - image: 172.17.54.12:1180/open-source/ubuntu:20230713
+            name: invoke-csp-record
+            script: |
+              #!/usr/bin/env bash
+              echo "sonar客户端扫描结果:$(params.scanStatus)"
+              if [ $(params.scanStatus) == "Succeeded" ]
+              then
+                message="finish"
+              else
+                message="Failed"
+              fi  
+              curl -X GET "$(params.callbackUrl)/code-scan-platform/csp/record?taskId=$(params.cspTaskId)&message=${message}" -H "accept: */*"
+    - name: upload-nojava-qac-data
+      params:
+        - name: cspTaskId
+          value: $(params.cspTaskId)
+        - name: scanStatus
+          value: "$(tasks.sonar-scanner.status)"
+        - name: callbackUrl
+          value: $(params.callbackUrl)
+        - name: needDiff
+          value: $(results.needDiff.path)
+        - name: productNumber
+          value: $(params.productNumber)
+        - name: buildNum
+          value: $(params.buildNum)
+        - name: pipelineRunID
+          value: $(params.pipelineRunID)
+        - name: version
+          value: $(params.version)
+        - name: checkPoint
+          value: $(params.checkPoint)
+        - name: moduleName
+          value: $(params.moduleName)
+        - name: branch
+          value: $(params.branch)
+      taskSpec:
+        params:
+          - name: scanStatus
+          - name: cspTaskId
+          - name: callbackUrl
+          - name: needDiff
+          - name: productNumber
+          - name: buildNum
+          - name: pipelineRunID
+          - name: version
+          - name: checkPoint
+          - name: moduleName
+          - name: branch
+        steps:
+          - image: 172.17.54.12:1180/tekton/python:383-trace
+            name: upload-nojava-qac-data
+            script: |
+              #!/usr/bin/env sh
+              # 如果是没有java文件的扫描，无论如何都要上报质量门禁
+              if [  "${needDiff}" == "false" ]; then
+                 python /workspace/script/tekton/common/sonar/noJavaExec.py $(params.callbackUrl) $(params.productNumber) $(params.buildNum) $(params.pipelineRunID)  $(params.version) $(params.checkPoint)  $(params.moduleName) "noJava" $(params.branch) $(params.cspTaskId)
+              else
+                 echo "无需上报"
+              fi
+   
